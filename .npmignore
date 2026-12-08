@@ -1,7 +1,0 @@
-node_modules/
-test/
-
-*.md
-*.log
-.travis.yml
-.gitignore

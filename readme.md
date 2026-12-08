@@ -1,21 +1,21 @@
 wss
 ===
-wrapper built upon [ws](https://www.npmjs.org/package/ws) module that provides standard server api only.
+wrapper built upon [ws](https://www.npmjs.com/package/ws) module that provides standard server api only.
 
-[![travis](https://img.shields.io/travis/ivoputzer/wss.svg?style=for-the-badge)](https://travis-ci.org/ivoputzer/wss)
+[![ci](https://img.shields.io/github/actions/workflow/status/ivoputzer/wss/ci.yml?branch=master&style=for-the-badge&label=ci)](https://github.com/ivoputzer/wss/actions/workflows/ci.yml)
 [![dependencies](https://img.shields.io/badge/dependencies-1-blue.svg?style=for-the-badge&colorB=44CC11)](package.json)
-[![linter](https://img.shields.io/badge/coding%20style-standard-brightgreen.svg?style=for-the-badge)](http://standardjs.com/)
-[![coverage](https://img.shields.io/coveralls/ivoputzer/wss.svg?style=for-the-badge)](https://coveralls.io/github/ivoputzer/wss?branch=master)
-
-[![node](https://img.shields.io/badge/node-6%2B-blue.svg?style=for-the-badge)](https://nodejs.org/docs/v6.0.0/api)
+[![linter](https://img.shields.io/badge/coding%20style-neostandard-brightgreen.svg?style=for-the-badge)](https://github.com/neostandard/neostandard)
+[![node](https://img.shields.io/badge/node-22.16%2B-blue.svg?style=for-the-badge)](https://nodejs.org/docs/latest-v22.x/api)
 [![version](https://img.shields.io/npm/v/wss.svg?style=for-the-badge&colorB=007EC6)](https://www.npmjs.com/package/wss)
-[![minzip](https://img.shields.io/bundlephobia/minzip/wss.svg?style=for-the-badge)](https://www.npmjs.com/package/wss)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg?style=for-the-badge&colorB=007EC6)](https://spdx.org/licenses/MIT)
 
-#### usage with server creation
+```sh
+npm install wss
+```
 
+#### usage with server creation
 ```javascript
-const {createServer} = require('wss')
+import { createServer } from 'wss'
 
 createServer(function connectionListener (ws) {
   ws.send('welcome!')
@@ -24,50 +24,58 @@ createServer(function connectionListener (ws) {
   })
 })
 .listen(8080, function () {
-  const {address, port} = this.address() // this is the http[s].Server
-  console.log('listening on http://%s:%d (%s)', /::/.test(address) ? '0.0.0.0' : address, port)
+  const { address, port } = this.address() // this is the http[s].Server
+  console.log('listening on %s:%d', address, port)
 })
 ```
 
 #### usage with existent server
 ```javascript
-const {createServer} = require('http')
-const {createServerFrom} = require('wss')
+import { createServer } from 'node:http'
+import { createServerFrom } from 'wss'
 
-const http = createServer()
+const http = createServer((req, res) => res.end('hello'))
 createServerFrom(http, function connectionListener (ws) {
   ws.send('welcome!')
-  ws.on('message', (data) => {
-    ws.send(data.toString()) // echo-server
-  })
 })
 http.listen(8080)
 ```
 
-### wss
-the `ws.Server` object is inherited from [ws](http://npmjs.org/ws)
+`wss` is an es module. `require('wss')` works as well, since node supports `require(esm)`.
 
-### wss.prototype.close([callback])
-stops the server from accepting new connections.
+### wss.createServer([options][, connectionListener])
+returns a new `Server`. an `https` server is created when `key` and `cert` (or `pfx`) are provided, otherwise it falls back to `http`. `options` are passed to the underlying server and to [`WebSocketServer`](https://github.com/websockets/ws/blob/master/doc/ws.md#new-websocketserveroptions-callback) (`path`, `maxPayload`, `perMessageDeflate`, `handleProtocols`, `clientTracking`, ...). plain http requests are answered with `426 Upgrade Required`. `connectionListener` is added to the `connection` event.
 
-### wss.prototype.listen(handle[, callback])
-the `handle` object can be set to either a server or socket (anything with an underlying _handle_ member), or a `{fd}` object. This function is asynchronous. callback will be added as a listener for the `listening` event.
+```javascript
+import { readFileSync } from 'node:fs'
+import { createServer } from 'wss'
 
-### wss.prototype.listen(path[, callback])
-start a unix socket server listening for connections on the given path. this function is asynchronous. callback will be added as a listener for the `listening` event.
+createServer({
+  key: readFileSync('key.pem'),
+  cert: readFileSync('cert.pem'),
+  path: '/ws',
+  maxPayload: 64 * 1024
+}, (ws) => ws.send('secure!')).listen(8443)
+```
 
-### wss.prototype.listen([port[, hostname[, backlog[, callback]]]])
-begin accepting connections on the specified port and hostname. if the hostname is omitted, the server will accept connections on any ipv6 address (::) when ipv6 is available, or any ipv4 address (0.0.0.0) otherwise. omit the port argument, or use a port value of 0, to have the operating system assign a random port, which can be retrieved by using server.address().port after the `listening` event has been emitted.
+### wss.createServerFrom(server[, connectionListener][, options])
+returns a new `Server` attached to an existing `http.Server` or `https.Server`. existing request listeners are left untouched. throws if no server is given.
 
-to listen to a unix socket, supply a filename instead of port and hostname.
+### wss.Server
+extends `WebSocketServer` from [ws](https://www.npmjs.com/package/ws). also exported as default.
 
-backlog is the maximum length of the queue of pending connections. The actual length will be determined by your OS through sysctl settings such as `tcp_max_syn_backlog` and somaxconn on linux. The default value of this parameter is `511`. This function is asynchronous. `callback` will be added as a listener for the `listening` event.
+#### server.listen(...args)
+same signatures as [`net.Server.listen()`](https://nodejs.org/api/net.html#serverlisten): port, host, backlog, options object, unix socket path or handle. returns the `Server`.
 
-Note: The server.listen() method may be called multiple times. Each subsequent call will re-open the server using the provided options.
+#### server.listening
+`true` once the underlying server is listening, `false` after `close()`.
 
-### wss.createServerFrom(server=http.Server|https.Server)
-returns a new `ws.Server` based on given web server object.
-throws if no server is given.
+#### server.close([callback])
+terminates connected clients, then closes the `WebSocketServer` and the underlying server.
 
-### wss.createServer([options[, connectionListener]])
-returns a new `ws.Server` based on given options and connectionListener. underlaying `https` server is created when `tls` options have been provided as of`tls.createServer()`, otherwise it will fallback to a `http` implementation. the connectionListener is a function which is automatically added to the `connection` event.
+### upgrading from v3
+- requires node `>=22.16.0`.
+- ships as es module (`require()` keeps working via `require(esm)`).
+- uses `ws` v8. see the [ws changelog](https://github.com/websockets/ws/releases) for client-facing changes, e.g. text messages arrive as `Buffer`.
+- `listen()` returns the `Server` instead of the underlying `http[s].Server`.
+- `createServer(options)` now forwards `options` to `WebSocketServer`.

@@ -1,4 +1,4 @@
-const {Server} = require('ws')
+const { Server } = require('ws')
 
 Server.prototype.listening = false
 Server.prototype.listen = function (...args) {
@@ -24,7 +24,7 @@ module.exports.createServerFrom = createServerFrom
 module.exports.createServer = createServer
 function createServerFrom (server, connectionListener, options = {}) {
   if (typeof server === 'undefined') throw new Error('must provide server')
-  const wss = new Server(Object.assign(options, {server}))
+  const wss = new Server(Object.assign(options, { server }))
   return connectionListener
     ? wss.on('connection', connectionListener)
     : wss
@@ -38,13 +38,13 @@ function createServer (options = {}, connectionListener) {
   const server = createServerFor(options)
   return createServerFrom(server, connectionListener) // v 2
   function createServerFor (options) {
-    return options.key && options.cert || options.pfx
+    return (options.key && options.cert) || options.pfx
       ? require('https').createServer(options, requestListener)
       : require('http').createServer(requestListener)
   }
 
   function requestListener (req, res) {
-    const {STATUS_CODES: {'426': status}} = require('http')
+    const { STATUS_CODES: { 426: status } } = require('http')
     res.writeHead(426, {
       'content-length': status.length,
       'content-type': 'text/plain'

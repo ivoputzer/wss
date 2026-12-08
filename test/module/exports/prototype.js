@@ -1,7 +1,7 @@
 /* global test */
 
 test('module.exports.prototype', function () {
-  const {equal} = require('assert')
+  const { equal } = require('assert')
   const Server = require(process.cwd())
 
   test('.listening', function () {

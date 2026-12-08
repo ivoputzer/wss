@@ -21,7 +21,7 @@
   "scripts": {
     "version": "echo $npm_package_version",
     "test": "m.test",
-    "pretest": "standard",
+    "lint": "eslint",
     "coverage": "node --require ./node_modules/m.test/global.js ./node_modules/istanbul/lib/cli.js cover --print detail test/.istanbul.js"
   },
   "optionalDependencies": {
@@ -34,8 +34,9 @@
     "ws": "^2.3.1"
   },
   "devDependencies": {
-    "standard": "^8.6.0",
+    "eslint": "^10.16.0",
     "m.test": "0.0.57",
+    "neostandard": "^0.14.2",
     "pem": "^1.9.4"
   },
   "license": "MIT",

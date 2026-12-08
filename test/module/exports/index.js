@@ -1,8 +1,8 @@
 /* global test */
 
 test('module.exports', function () {
-  const {Server: WebSocketServer} = require('ws')
-  const {equal} = require('assert')
+  const { Server: WebSocketServer } = require('ws')
+  const { equal } = require('assert')
 
   test('is callable', function () {
     const Server = require(process.cwd())

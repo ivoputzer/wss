@@ -1,54 +1,55 @@
-const { Server } = require('ws')
+import { createServer as createHttpServer, STATUS_CODES } from 'node:http'
+import { createServer as createHttpsServer } from 'node:https'
+import { WebSocketServer } from 'ws'
 
-Server.prototype.listening = false
-Server.prototype.listen = function (...args) {
-  return this._server
-    .listen(...args)
-    .once('listening', () => {
-      this.listening = true
-    })
-}
-Server.prototype.close = function (fn = Function.prototype) {
-  if (this.clients) {
-    for (const client of this.clients) client.terminate()
+export class Server extends WebSocketServer {
+  #server
+
+  constructor (options, callback) {
+    super(options, callback)
+    this.#server = options.server
+    this.listening = Boolean(this.#server?.listening)
+    this.on('listening', () => { this.listening = true })
   }
-  this._ultron.destroy()
-  this._ultron = null
-  return this._server.close((...args) => {
-    this.listening = false
-    fn(...args)
+
+  listen (...args) {
+    this.#server.listen(...args)
+    return this
+  }
+
+  close (callback = () => {}) {
+    for (const client of this.clients ?? []) client.terminate()
+    super.close(() => {
+      const done = (err) => {
+        this.listening = false
+        callback(err)
+      }
+      this.#server?.listening ? this.#server.close(done) : done()
+    })
+    return this
+  }
+}
+
+export function createServerFrom (server, connectionListener, options = {}) {
+  if (server === undefined) throw new Error('must provide server')
+  const wss = new Server({ ...options, server })
+  return connectionListener ? wss.on('connection', connectionListener) : wss
+}
+
+export function createServer (options = {}, connectionListener) {
+  if (typeof options === 'function') [options, connectionListener] = [{}, options]
+  const secure = (options.key && options.cert) || options.pfx
+  const server = (secure ? createHttpsServer : createHttpServer)(options, upgradeRequired)
+  return createServerFrom(server, connectionListener, options)
+}
+
+function upgradeRequired (req, res) {
+  const body = STATUS_CODES[426]
+  res.writeHead(426, {
+    'content-length': Buffer.byteLength(body),
+    'content-type': 'text/plain'
   })
-}
-module.exports = Server // v 1
-module.exports.createServerFrom = createServerFrom
-module.exports.createServer = createServer
-function createServerFrom (server, connectionListener, options = {}) {
-  if (typeof server === 'undefined') throw new Error('must provide server')
-  const wss = new Server(Object.assign(options, { server }))
-  return connectionListener
-    ? wss.on('connection', connectionListener)
-    : wss
+  res.end(body)
 }
 
-function createServer (options = {}, connectionListener) {
-  if (typeof options === 'function') {
-    connectionListener = options
-    options = {}
-  }
-  const server = createServerFor(options)
-  return createServerFrom(server, connectionListener) // v 2
-  function createServerFor (options) {
-    return (options.key && options.cert) || options.pfx
-      ? require('https').createServer(options, requestListener)
-      : require('http').createServer(requestListener)
-  }
-
-  function requestListener (req, res) {
-    const { STATUS_CODES: { 426: status } } = require('http')
-    res.writeHead(426, {
-      'content-length': status.length,
-      'content-type': 'text/plain'
-    })
-    res.end(status)
-  }
-}
+export default Server

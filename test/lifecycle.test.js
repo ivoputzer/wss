@@ -1,0 +1,92 @@
+import { equal } from 'node:assert/strict'
+import { once } from 'node:events'
+import { rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'yieldx'
+import { Server, createServer } from '../index.js'
+import { address, close, connect, listen, receive } from './helpers.js'
+
+export default async function * () {
+  yield test`Server`(async function * () {
+    yield test`.listening goes false -> true -> false`(async () => {
+      const wss = createServer()
+      try {
+        equal(wss.listening, false)
+        await listen(wss, 0, '127.0.0.1')
+        equal(wss.listening, true)
+        await close(wss)
+        equal(wss.listening, false)
+      } finally {
+        await close(wss)
+      }
+    })
+
+    yield test`.listen() returns the instance and calls back on listening`(async () => {
+      const wss = createServer()
+      try {
+        const { promise, resolve } = Promise.withResolvers()
+        equal(wss.listen(0, '127.0.0.1', resolve), wss)
+        await promise
+        equal(wss.listening, true)
+      } finally {
+        await close(wss)
+      }
+    })
+
+    yield test`.listen() accepts an options object`(async () => {
+      const wss = await listen(createServer(), { port: 0, host: '127.0.0.1' })
+      try {
+        await connect(address(wss))
+      } finally {
+        await close(wss)
+      }
+    })
+
+    yield test`.listen() accepts a unix socket path`(async () => {
+      const path = join(tmpdir(), `wss-${process.pid}-${Date.now()}.sock`)
+      const wss = await listen(createServer((ws) => ws.send('unix')), path)
+      try {
+        equal(await receive(`ws+unix://${path}`), 'unix')
+      } finally {
+        await close(wss)
+        await rm(path, { force: true })
+      }
+    })
+
+    yield test`.close() terminates connected clients`(async () => {
+      const wss = await listen(createServer(), 0, '127.0.0.1')
+      try {
+        const client = await connect(address(wss))
+        const closed = once(client, 'close')
+        await close(wss)
+        const [{ code }] = await closed
+        equal(code, 1006)
+        equal(wss.clients.size, 0)
+      } finally {
+        await close(wss)
+      }
+    })
+
+    yield test`.close() works without a callback`(async () => {
+      const wss = await listen(createServer(), 0, '127.0.0.1')
+      equal(wss.close(), wss)
+      await once(wss, 'close')
+    })
+
+    yield test`.close() works without client tracking`(async () => {
+      const wss = await listen(createServer({ clientTracking: false }), 0, '127.0.0.1')
+      const client = await connect(address(wss))
+      client.close()
+      await once(client, 'close')
+      await close(wss)
+      equal(wss.listening, false)
+    })
+
+    yield test`.close() works without an underlying server`(async () => {
+      const wss = new Server({ noServer: true })
+      equal(wss.listening, false)
+      await close(wss)
+    })
+  }, { timeout: 5000 })
+}

@@ -75,9 +75,7 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          CONTEXT=$([[ "$GITHUB_EVENT_NAME" == "pull_request" ]] && echo "PR" || echo "branch")
           NAME=$(jq -r .name package.json)
-          PKG_VERSION=$(jq -r .version package.json)
           BASE_VERSION=$(npm view "$NAME" version)
           BASELINE_TAG="v$BASE_VERSION"
 
@@ -87,95 +85,152 @@ jobs:
           done
 
           LOG_FILE=$(mktemp)
-          trap 'rm -f "$LOG_FILE"' EXIT
+          PAYLOAD_FILE=$(mktemp)
+          trap 'rm -f "$LOG_FILE" "$PAYLOAD_FILE"' EXIT
 
-          if BUMP=$(npx testbump --verbose 2>"$LOG_FILE") && [[ "$BUMP" =~ ^(major|minor|patch)$ ]]; then
-            NEXT_VERSION=$(node -e '
-              const [maj, min, pat] = process.argv[1].split(".").map(Number)
-              const b = process.argv[2]
-              console.log(b === "major" ? `${maj + 1}.0.0` : b === "minor" ? `${maj}.${min + 1}.0` : `${maj}.${min}.${pat + 1}`)
-            ' "$BASE_VERSION" "$BUMP")
+          BUMP=$(npx testbump --verbose 2>"$LOG_FILE" || true)
+          CHANGED_FILES=$(git diff --name-only "$BASELINE_TAG" HEAD -- index.js index.d.ts)
 
-            if git diff --quiet "$BASELINE_TAG" HEAD -- index.js index.d.ts; then
-              RUNTIME_DIFF="unchanged (\`index.js\`, \`index.d.ts\`)"
-              HAS_RUNTIME_DIFF="false"
-            else
-              RUNTIME_DIFF="modified (\`index.js\` / \`index.d.ts\`)"
-              HAS_RUNTIME_DIFF="true"
+          BASE_VERSION="$BASE_VERSION" BUMP="$BUMP" CHANGED_FILES="$CHANGED_FILES" LOG_FILE="$LOG_FILE" PAYLOAD_FILE="$PAYLOAD_FILE" node --input-type=module -e '
+            import { readFileSync, appendFileSync, writeFileSync } from "node:fs"
+
+            const pkg = JSON.parse(readFileSync("package.json", "utf8"))
+            const base = process.env.BASE_VERSION
+            const tag = `v${base}`
+            const bump = process.env.BUMP.trim()
+            const context = process.env.GITHUB_EVENT_NAME === "pull_request" ? "PR" : "branch"
+            const changed = process.env.CHANGED_FILES.split("\n").filter(Boolean)
+            const rawLog = readFileSync(process.env.LOG_FILE, "utf8")
+
+            // Strip "[testbump] undefined" noise and deduplicate double-logged failure blocks
+            const cleanLog = rawLog
+              .split("\n")
+              .filter(line => line.trim() !== "[testbump] undefined")
+              .join("\n")
+              .replace(/(\n▶ [^\n]+[\s\S]+?ℹ duration_ms [\d.]+\n[\s\S]*?)\1/g, "$1")
+
+            const extractSection = (key, marker) => {
+              const re = new RegExp(`^\\[testbump\\] \\(Scenario ${key} [^\\n]*${marker}[^\\n]*$`, "m")
+              const m = re.exec(cleanLog)
+              if (!m) return { pass: null, failed: [] }
+              const header = m[0]
+              const rest = cleanLog.slice(m.index + header.length)
+              const nextIdx = rest.search(/\n\[testbump\] /)
+              const body = nextIdx === -1 ? rest : rest.slice(0, nextIdx)
+              const failIdx = body.indexOf("✖ failing tests:")
+              const scope = failIdx === -1 ? body : body.slice(failIdx)
+              const allFailed = [...new Set([...scope.matchAll(/^✖ (.+?) \([\d.]+m?s\)$/gm)].map(x => x[1]))]
+              const leafFailed = allFailed.filter(name => !name.endsWith(".js"))
+              const failed = leafFailed.length > 0 ? leafFailed : allFailed
+              const pass = key === "A" ? header.includes("✅ YES") : header.includes("➖ NO")
+              return { pass, failed }
+            }
+
+            const oldTestsOnNewCode = extractSection("A", "Are old contracts intact\\?")
+            const newTestsOnOldCode = extractSection("B", "Are there new test contracts\\?")
+
+            let conclusion = "success"
+            let title = ""
+            let summary = ""
+            let label = ""
+            let color = ""
+
+            if (!["major", "minor", "patch"].includes(bump)) {
+              conclusion = "failure"
+              title = "❌ evaluation failed"
+              summary = `Failed to evaluate this ${context} against published baseline \`${pkg.name}@${base}\` (\`${tag}\`).`
+            } else {
+              const [maj, min, pat] = base.split(".").map(Number)
+              const next = bump === "major" ? `${maj + 1}.0.0` : bump === "minor" ? `${maj}.${min + 1}.0` : `${maj}.${min}.${pat + 1}`
+              const palette = {
+                major: { dot: "🔴", color: "cf222e" },
+                minor: { dot: "🟠", color: "fb8500" },
+                patch: { dot: "🟢", color: "2da44e" }
+              }[bump]
+
+              const noRuntimeChanges = bump === "patch" && changed.length === 0
+              title = noRuntimeChanges
+                ? `⚪ none · ${base} (no runtime changes)`
+                : `${palette.dot} ${bump} · ${base} → ${next}`
+
+              if (!noRuntimeChanges) {
+                label = bump
+                color = palette.color
+              }
+
+              let gate = `🔒 Held at \`${pkg.version}\` (will not publish on merge)`
+              if (pkg.version === next) {
+                gate = `🚀 Armed at \`${pkg.version}\` (will publish on merge)`
+                title += " · 🚀 armed"
+              } else if (pkg.version !== base) {
+                gate = `⚠️ \`package.json\` is \`${pkg.version}\` (suggested: \`${next}\`)`
+                title += ` · ⚠️ pkg=${pkg.version}`
+              }
+
+              const backwardsStatus = oldTestsOnNewCode.pass === false
+                ? `❌ **This ${context} broke ${oldTestsOnNewCode.failed.length || "existing"} \`${tag}\` test(s)**`
+                : `✅ All \`${tag}\` tests still pass`
+
+              const forwardStatus = newTestsOnOldCode.pass === false
+                ? `✨ Previous release (\`${tag}\`) fails ${newTestsOnOldCode.failed.length || "new"} new test(s)`
+                : `➖ All current tests also pass on \`${tag}\` (no new behavior tested)`
+
+              const runtimeStatus = changed.length > 0
+                ? `Modified (${changed.map(f => `\`${f}\``).join(", ")})`
+                : "Unchanged (\`index.js\`, \`index.d.ts\`)"
+
+              const lines = [
+                `### Version Impact (\`${context}\` vs \`${pkg.name}@${base}\`)`,
+                "",
+                "| Check | Result |",
+                "| :--- | :--- |",
+                `| **Backwards compatibility** | ${backwardsStatus} |`,
+                `| **New test coverage** | ${forwardStatus} |`,
+                `| **Runtime files** | ${runtimeStatus} |`,
+                `| **Suggested bump** | **\`${base}\` → \`${next}\` (\`${bump}\`)** |`,
+                `| **Release gate (\`cd.yml\`)** | ${gate} |`
+              ]
+
+              if (oldTestsOnNewCode.pass === false && oldTestsOnNewCode.failed.length > 0) {
+                lines.push("", `#### Broken \`${tag}\` tests (failing on this ${context})`, ...oldTestsOnNewCode.failed.map(t => `- \`${t}\``))
+              }
+              if (newTestsOnOldCode.pass === false && newTestsOnOldCode.failed.length > 0) {
+                lines.push("", `#### New tests failing on \`${tag}\` (proving \`minor\` addition)`, ...newTestsOnOldCode.failed.map(t => `- \`${t}\``))
+              }
+
+              summary = lines.join("\n")
+            }
+
+            const trace = cleanLog.slice(-50000)
+            const details = `<details>\n<summary>Verbose testbump log</summary>\n\n\`\`\`text\n${trace}\n\`\`\`\n\n</details>`
+
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n\n${details}\n`)
+            }
+
+            writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
+              label,
+              color,
+              checkRun: {
+                name: "testbump",
+                head_sha: process.env.SHA,
+                status: "completed",
+                conclusion,
+                output: { title, summary, text: details }
+              }
+            }))
+          '
+
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            LABEL=$(jq -r .label "$PAYLOAD_FILE")
+            COLOR=$(jq -r .color "$PAYLOAD_FILE")
+            for OLD in major minor patch; do
+              gh pr edit "$PR_NUMBER" --remove-label "$OLD" 2>/dev/null || true
+            done
+            if [ -n "$LABEL" ]; then
+              gh label create "$LABEL" --color "$COLOR" --force 2>/dev/null || true
+              gh pr edit "$PR_NUMBER" --add-label "$LABEL" 2>/dev/null || echo "Skipping PR label update (read-only token)."
             fi
-
-            case "$BUMP" in
-              major) DOT="🔴"; COLOR="cf222e" ;;
-              minor) DOT="🟠"; COLOR="fb8500" ;;
-              patch) DOT="🟢"; COLOR="2da44e" ;;
-            esac
-
-            if [ "$BUMP" = "patch" ] && [ "$HAS_RUNTIME_DIFF" = "false" ]; then
-              CONCLUSION="neutral"
-              TITLE="⚪ none · $BASE_VERSION (no runtime changes)"
-            else
-              CONCLUSION="success"
-              TITLE="$DOT $BUMP · $BASE_VERSION → $NEXT_VERSION"
-            fi
-
-            if [ "$PKG_VERSION" = "$BASE_VERSION" ]; then
-              GATE="🔒 Held at \`$PKG_VERSION\` (will not publish on merge)"
-            elif [ "$PKG_VERSION" = "$NEXT_VERSION" ]; then
-              GATE="🚀 Armed at \`$PKG_VERSION\` (matches suggested \`$BUMP\`)"
-              TITLE="$TITLE · 🚀 armed"
-            else
-              GATE="⚠️ \`package.json\` is \`$PKG_VERSION\` (suggested: \`$NEXT_VERSION\`)"
-              TITLE="$TITLE · ⚠️ pkg=$PKG_VERSION"
-            fi
-
-            SCENARIO_A=$(grep -F "(Scenario A" "$LOG_FILE" | grep -F "Are old contracts intact?" | sed "s/.*Are old contracts intact? //" || echo "n/a")
-            SCENARIO_B=$(grep -F "(Scenario B" "$LOG_FILE" | grep -F "Are there new test contracts?" | sed "s/.*Are there new test contracts? //" || echo "n/a")
-
-            SUMMARY=$(cat <<EOF
-          ### Contract Evaluation (\`$CONTEXT\`)
-
-          | Check | Status |
-          | :--- | :--- |
-          | **Published Baseline (npm)** | \`$NAME@$BASE_VERSION\` (\`$BASELINE_TAG\`) |
-          | **Scenario A** (\`T_old\` on \`C_new\`) | $SCENARIO_A |
-          | **Scenario B** (\`T_new\` on \`C_old\`) | $SCENARIO_B |
-          | **Runtime Surface** | $RUNTIME_DIFF |
-          | **Suggested Version** | **\`$BASE_VERSION\` → \`$NEXT_VERSION\` (\`$BUMP\`)** |
-          | **Release Gate (\`cd.yml\`)** | $GATE |
-          EOF
-            )
-
-            if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-              for OLD in major minor patch; do
-                gh pr edit "$PR_NUMBER" --remove-label "$OLD" 2>/dev/null || true
-              done
-              if [ "$CONCLUSION" = "success" ]; then
-                gh label create "$BUMP" --color "$COLOR" --force 2>/dev/null || true
-                gh pr edit "$PR_NUMBER" --add-label "$BUMP" 2>/dev/null || echo "Skipping PR label update (read-only token)."
-              fi
-            fi
-          else
-            CONCLUSION="failure"
-            TITLE="❌ evaluation failed"
-            SUMMARY="Failed to evaluate this $CONTEXT against npm baseline \`$NAME@$BASE_VERSION\` (\`$BASELINE_TAG\`)."
           fi
 
-          TRACE=$(tail -c 50000 "$LOG_FILE")
-          DETAILS=$(printf '<details><summary>Verbose testbump matrix log</summary>\n\n```text\n%s\n```\n</details>\n' "$TRACE")
-
-          printf '%s\n\n%s\n' "$SUMMARY" "$DETAILS" >> "$GITHUB_STEP_SUMMARY"
-
-          jq -n \
-            --arg name "testbump" \
-            --arg sha "$SHA" \
-            --arg conclusion "$CONCLUSION" \
-            --arg title "$TITLE" \
-            --arg summary "$SUMMARY" \
-            --arg text "$DETAILS" \
-            '{
-              name: $name,
-              head_sha: $sha,
-              status: "completed",
-              conclusion: $conclusion,
-              output: { title: $title, summary: $summary, text: $text }
-            }' | gh api --method POST "/repos/$GITHUB_REPOSITORY/check-runs" --input - >/dev/null || echo "Skipping check-run post (read-only token)."
+          jq .checkRun "$PAYLOAD_FILE" | gh api --method POST "/repos/$GITHUB_REPOSITORY/check-runs" --input - >/dev/null || echo "Skipping check-run post (read-only token)."

@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { STATUS_CODES } from 'node:http'
 import { fuzz, test, wrap } from 'yieldx'
 import { Server, createServer } from '../index.js'
-import { address, cert, close, connect, key, listen, passphrase, pfx, receive, request } from './helpers.js'
+import { address, agent, cert, close, connect, key, listen, passphrase, pfx, receive } from './helpers.js'
 
 const withServer = (tests, options) => wrap(
   tests,
@@ -47,11 +47,13 @@ export default async function * () {
 
     yield test`creates an https server when key and cert are provided`(async () => {
       const wss = await listen(createServer({ key, cert }, (ws) => ws.send('secure')), 0, '127.0.0.1')
+      const dispatcher = agent({ ca: cert })
       try {
         equal(await receive(address(wss, 'wss'), { ca: cert }), 'secure')
-        const { status } = await request(address(wss, 'https'), { ca: cert })
-        equal(status, 426)
+        const res = await fetch(address(wss, 'https'), { dispatcher })
+        equal(res.status, 426)
       } finally {
+        await dispatcher.close()
         await close(wss)
       }
     })

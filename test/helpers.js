@@ -66,8 +66,9 @@ export function close (server) {
 }
 
 export function address (server, protocol = 'ws', path = '/') {
-  const { port } = server.address()
-  return `${protocol}://127.0.0.1:${port}${path}`
+  const { address: ip, family, port } = server.address()
+  const host = family === 'IPv6' ? `[${ip === '::' ? '::1' : ip}]` : ip
+  return `${protocol}://${host}:${port}${path}`
 }
 
 export function connect (url, protocols) {

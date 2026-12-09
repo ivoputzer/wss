@@ -1,10 +1,11 @@
-import { equal } from 'node:assert/strict'
+import { equal, ok, throws } from 'node:assert/strict'
 import { once } from 'node:events'
 import { rm } from 'node:fs/promises'
+import { createServer as createHttpServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'yieldx'
-import { Server, createServer } from '../index.js'
+import { Server, createServer, createServerFrom } from '../index.js'
 import { address, close, connect, listen, receive } from './helpers.js'
 
 export default async function * () {
@@ -87,6 +88,67 @@ export default async function * () {
       const wss = new Server({ noServer: true })
       equal(wss.listening, false)
       await close(wss)
+    })
+
+    yield test`.listening goes false when the underlying server is closed directly`(async () => {
+      const server = createHttpServer()
+      const wss = await listen(createServerFrom(server), 0, '127.0.0.1')
+      try {
+        await close(server)
+        equal(wss.listening, false)
+      } finally {
+        await close(wss)
+      }
+    })
+
+    yield test`.listen() works again after .close()`(async () => {
+      const wss = await listen(createServer((ws) => ws.send('again')), 0, '127.0.0.1')
+      try {
+        await close(wss)
+        const { promise, resolve } = Promise.withResolvers()
+        wss.listen(0, '127.0.0.1', resolve)
+        await promise
+        equal(wss.listening, true)
+        const client = await connect(address(wss))
+        const [{ data }] = await once(client, 'message')
+        equal(data, 'again')
+      } finally {
+        await close(wss)
+      }
+    })
+
+    yield test`.listen() throws a clear error without an underlying server`(async () => {
+      const wss = new Server({ noServer: true })
+      try {
+        throws(() => wss.listen(0), { name: 'Error', message: /cannot listen/ })
+      } finally {
+        await close(wss)
+      }
+    })
+
+    yield test`.listen() throws a clear error when ws owns the server`(async () => {
+      const wss = new Server({ port: 0, host: '127.0.0.1' })
+      try {
+        await once(wss, 'listening')
+        ok(wss.address().port > 0)
+        throws(() => wss.listen(0), { name: 'Error', message: /cannot listen/ })
+      } finally {
+        await close(wss)
+      }
+    })
+
+    yield test`forwards errors from the underlying server`(async () => {
+      const server = createHttpServer()
+      const wss = createServerFrom(server)
+      try {
+        const error = new Error('boom')
+        const received = once(wss, 'error')
+        server.emit('error', error)
+        const [err] = await received
+        equal(err, error)
+      } finally {
+        await close(wss)
+      }
     })
   }, { timeout: 5000 })
 }

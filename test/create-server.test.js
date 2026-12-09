@@ -110,5 +110,15 @@ export default async function * () {
         await close(wss)
       }
     })
+
+    yield test`accepts port and host options without throwing`(async () => {
+      const wss = createServer({ port: 0, host: '127.0.0.1' })
+      try {
+        await listen(wss, 0, '127.0.0.1')
+        await connect(address(wss))
+      } finally {
+        await close(wss)
+      }
+    })
   }, { timeout: 5000 })
 }

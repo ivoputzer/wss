@@ -45,13 +45,13 @@ export default async function * () {
     })
 
     yield test`.listen() accepts a unix socket path`(async () => {
-      const path = join(tmpdir(), `wss-${process.pid}-${Date.now()}.sock`)
-      const wss = await listen(createServer((ws) => ws.send('unix')), path)
+      const socketPath = join(tmpdir(), `wss-${process.pid}-${Date.now()}.sock`)
+      const wss = await listen(createServer((ws) => ws.send('unix')), socketPath)
       try {
-        equal(await receive(`ws+unix://${path}`), 'unix')
+        equal(await receive('ws://localhost', { socketPath }), 'unix')
       } finally {
         await close(wss)
-        await rm(path, { force: true })
+        await rm(socketPath, { force: true })
       }
     })
 

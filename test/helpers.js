@@ -70,16 +70,16 @@ export function address (server, protocol = 'ws', path = '/') {
   return `${protocol}://127.0.0.1:${port}${path}`
 }
 
-export function connect (url) {
+export function connect (url, protocols) {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(url)
+    const ws = new WebSocket(url, protocols)
     ws.addEventListener('open', () => resolve(ws), { once: true })
     ws.addEventListener('error', (event) => reject(event.error ?? new Error(`cannot connect to ${url}`)), { once: true })
   })
 }
 
-export async function receive (url) {
-  const ws = new WebSocket(url)
+export async function receive (url, protocols) {
+  const ws = new WebSocket(url, protocols)
   try {
     const [{ data }] = await once(ws, 'message')
     return data

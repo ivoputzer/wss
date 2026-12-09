@@ -51,3 +51,131 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:fast
+
+  contract:
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - name: Evaluate SemVer contract
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          CONTEXT=$([[ "$GITHUB_EVENT_NAME" == "pull_request" ]] && echo "PR" || echo "branch")
+          NAME=$(jq -r .name package.json)
+          PKG_VERSION=$(jq -r .version package.json)
+          BASE_VERSION=$(npm view "$NAME" version)
+          BASELINE_TAG="v$BASE_VERSION"
+
+          # Trust only the git tag matching the live npm version
+          for TAG in $(git tag -l); do
+            [ "$TAG" = "$BASELINE_TAG" ] || git tag -d "$TAG"
+          done
+
+          LOG_FILE=$(mktemp)
+          trap 'rm -f "$LOG_FILE"' EXIT
+
+          if BUMP=$(npx testbump --verbose 2>"$LOG_FILE") && [[ "$BUMP" =~ ^(major|minor|patch)$ ]]; then
+            NEXT_VERSION=$(node -e '
+              const [maj, min, pat] = process.argv[1].split(".").map(Number)
+              const b = process.argv[2]
+              console.log(b === "major" ? `${maj + 1}.0.0` : b === "minor" ? `${maj}.${min + 1}.0` : `${maj}.${min}.${pat + 1}`)
+            ' "$BASE_VERSION" "$BUMP")
+
+            if git diff --quiet "$BASELINE_TAG" HEAD -- index.js index.d.ts; then
+              RUNTIME_DIFF="unchanged (\`index.js\`, \`index.d.ts\`)"
+              HAS_RUNTIME_DIFF="false"
+            else
+              RUNTIME_DIFF="modified (\`index.js\` / \`index.d.ts\`)"
+              HAS_RUNTIME_DIFF="true"
+            fi
+
+            case "$BUMP" in
+              major) DOT="🔴"; COLOR="cf222e" ;;
+              minor) DOT="🟠"; COLOR="fb8500" ;;
+              patch) DOT="🟢"; COLOR="2da44e" ;;
+            esac
+
+            if [ "$BUMP" = "patch" ] && [ "$HAS_RUNTIME_DIFF" = "false" ]; then
+              CONCLUSION="neutral"
+              TITLE="⚪ none · $BASE_VERSION (no runtime changes)"
+            else
+              CONCLUSION="success"
+              TITLE="$DOT $BUMP · $BASE_VERSION → $NEXT_VERSION"
+            fi
+
+            if [ "$PKG_VERSION" = "$BASE_VERSION" ]; then
+              GATE="🔒 Held at \`$PKG_VERSION\` (will not publish on merge)"
+            elif [ "$PKG_VERSION" = "$NEXT_VERSION" ]; then
+              GATE="🚀 Armed at \`$PKG_VERSION\` (matches suggested \`$BUMP\`)"
+              TITLE="$TITLE · 🚀 armed"
+            else
+              GATE="⚠️ \`package.json\` is \`$PKG_VERSION\` (suggested: \`$NEXT_VERSION\`)"
+              TITLE="$TITLE · ⚠️ pkg=$PKG_VERSION"
+            fi
+
+            SCENARIO_A=$(grep -F "(Scenario A" "$LOG_FILE" | grep -F "Are old contracts intact?" | sed "s/.*Are old contracts intact? //" || echo "n/a")
+            SCENARIO_B=$(grep -F "(Scenario B" "$LOG_FILE" | grep -F "Are there new test contracts?" | sed "s/.*Are there new test contracts? //" || echo "n/a")
+
+            SUMMARY=$(cat <<EOF
+          ### Contract Evaluation (\`$CONTEXT\`)
+
+          | Check | Status |
+          | :--- | :--- |
+          | **Published Baseline (npm)** | \`$NAME@$BASE_VERSION\` (\`$BASELINE_TAG\`) |
+          | **Scenario A** (\`T_old\` on \`C_new\`) | $SCENARIO_A |
+          | **Scenario B** (\`T_new\` on \`C_old\`) | $SCENARIO_B |
+          | **Runtime Surface** | $RUNTIME_DIFF |
+          | **Suggested Version** | **\`$BASE_VERSION\` → \`$NEXT_VERSION\` (\`$BUMP\`)** |
+          | **Release Gate (\`cd.yml\`)** | $GATE |
+          EOF
+            )
+
+            if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+              for OLD in major minor patch; do
+                gh pr edit "$PR_NUMBER" --remove-label "$OLD" 2>/dev/null || true
+              done
+              if [ "$CONCLUSION" = "success" ]; then
+                gh label create "$BUMP" --color "$COLOR" --force 2>/dev/null || true
+                gh pr edit "$PR_NUMBER" --add-label "$BUMP" 2>/dev/null || echo "Skipping PR label update (read-only token)."
+              fi
+            fi
+          else
+            CONCLUSION="failure"
+            TITLE="❌ evaluation failed"
+            SUMMARY="Failed to evaluate this $CONTEXT against npm baseline \`$NAME@$BASE_VERSION\` (\`$BASELINE_TAG\`)."
+          fi
+
+          TRACE=$(tail -c 50000 "$LOG_FILE")
+          DETAILS=$(printf '<details><summary>Verbose testbump matrix log</summary>\n\n```text\n%s\n```\n</details>\n' "$TRACE")
+
+          printf '%s\n\n%s\n' "$SUMMARY" "$DETAILS" >> "$GITHUB_STEP_SUMMARY"
+
+          jq -n \
+            --arg name "testbump" \
+            --arg sha "$SHA" \
+            --arg conclusion "$CONCLUSION" \
+            --arg title "$TITLE" \
+            --arg summary "$SUMMARY" \
+            --arg text "$DETAILS" \
+            '{
+              name: $name,
+              head_sha: $sha,
+              status: "completed",
+              conclusion: $conclusion,
+              output: { title: $title, summary: $summary, text: $text }
+            }' | gh api --method POST "/repos/$GITHUB_REPOSITORY/check-runs" --input - >/dev/null || echo "Skipping check-run post (read-only token)."

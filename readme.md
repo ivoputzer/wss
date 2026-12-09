@@ -3,6 +3,7 @@
 [![cd](https://img.shields.io/github/actions/workflow/status/ivoputzer/wss/cd.yml?style=flat-square&label=cd)](https://github.com/ivoputzer/wss/actions/workflows/cd.yml)
 [![dependencies](https://img.shields.io/badge/dependencies-1-blue.svg?style=flat-square&colorB=44CC11)](package.json)
 [![linter](https://img.shields.io/badge/coding%20style-neostandard-brightgreen.svg?style=flat-square)](https://github.com/neostandard/neostandard)
+[![semver](https://img.shields.io/badge/semver-testbump-brightgreen.svg?style=flat-square)](https://github.com/ivoputzer/testbump)
 [![coverage](https://img.shields.io/coveralls/ivoputzer/wss.svg?style=flat-square)](https://coveralls.io/github/ivoputzer/wss)
 [![node](https://img.shields.io/badge/node-22.16%2B-blue.svg?style=flat-square)](https://nodejs.org/docs/latest-v22.x/api)
 [![version](https://img.shields.io/npm/v/wss.svg?style=flat-square&colorB=007EC6)](https://www.npmjs.com/package/wss)

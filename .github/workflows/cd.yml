@@ -44,15 +44,15 @@ jobs:
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # - name: Publish to npm
-      #   if: steps.version.outputs.publish == 'true'
-      #   run: npm publish --provenance --access public --tag latest
+      - name: Publish to npm
+        if: steps.version.outputs.publish == 'true'
+        run: npm publish --provenance --access public --tag latest
 
-      # - name: Create GitHub release
-      #   if: steps.version.outputs.publish == 'true'
-      #   env:
-      #     GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      #   run: |
-      #     VERSION="v${{ steps.version.outputs.version }}"
-      #     TARBALL=$(npm pack)
-      #     gh release create "$VERSION" "$TARBALL" --title "$VERSION" --latest --generate-notes
+      - name: Create GitHub release
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          VERSION="v${{ steps.version.outputs.version }}"
+          TARBALL=$(npm pack)
+          gh release create "$VERSION" "$TARBALL" --title "$VERSION" --latest --generate-notes
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

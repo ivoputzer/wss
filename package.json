@@ -22,8 +22,8 @@
   },
   "scripts": {
     "lint": "eslint",
-    "test": "node --test --experimental-test-coverage --import yieldx/compat/to-native 'test/**/*.test.js'",
-    "test:fast": "yieldx"
+    "test": "yieldx",
+    "lcov": "node --test --import yieldx/compat/to-native --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info 'test/**/*.test.js'"
   },
   "engines": {
     "node": ">=22.16.0"

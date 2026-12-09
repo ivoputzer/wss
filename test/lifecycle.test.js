@@ -1,12 +1,13 @@
 import { equal, ok, throws } from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { rm } from 'node:fs/promises'
-import { createServer as createHttpServer } from 'node:http'
+import { createServer as createHttpServer, get } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'yieldx'
 import { Server, createServer, createServerFrom } from '../index.js'
-import { address, close, connect, listen, receive } from './helpers.js'
+import { address, close, connect, listen } from './helpers.js'
 
 export default async function * () {
   yield test`Server`(async function * () {
@@ -48,7 +49,23 @@ export default async function * () {
       const socketPath = join(tmpdir(), `wss-${process.pid}-${Date.now()}.sock`)
       const wss = await listen(createServer((ws) => ws.send('unix')), socketPath)
       try {
-        equal(await receive('ws://localhost', { socketPath }), 'unix')
+        const req = get({
+          socketPath,
+          headers: {
+            Connection: 'Upgrade',
+            Upgrade: 'websocket',
+            'Sec-WebSocket-Version': '13',
+            'Sec-WebSocket-Key': randomBytes(16).toString('base64')
+          }
+        })
+        const [res, socket, head] = await once(req, 'upgrade')
+        try {
+          equal(res.statusCode, 101)
+          const frame = head.length ? head : (await once(socket, 'data'))[0]
+          equal(frame.subarray(2, 2 + frame[1]).toString(), 'unix')
+        } finally {
+          socket.destroy()
+        }
       } finally {
         await close(wss)
         await rm(socketPath, { force: true })

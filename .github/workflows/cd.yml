@@ -3,7 +3,7 @@ on:
   workflow_run:
     workflows: ['CI / PR Checks']
     types: [completed]
-    branches: [main,v4]
+    branches: [main]
 
 permissions:
   contents: write

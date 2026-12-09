@@ -2,7 +2,7 @@ wss
 ===
 wrapper built upon [ws](https://www.npmjs.com/package/ws) module that provides standard server api only.
 
-[![ci](https://img.shields.io/github/actions/workflow/status/ivoputzer/wss/ci.yml?branch=master&style=for-the-badge&label=ci)](https://github.com/ivoputzer/wss/actions/workflows/ci.yml)
+[![ci](https://img.shields.io/github/actions/workflow/status/ivoputzer/wss/ci.yml?branch=main&style=for-the-badge&label=ci)](https://github.com/ivoputzer/wss/actions/workflows/ci.yml)
 [![dependencies](https://img.shields.io/badge/dependencies-1-blue.svg?style=for-the-badge&colorB=44CC11)](package.json)
 [![linter](https://img.shields.io/badge/coding%20style-neostandard-brightgreen.svg?style=for-the-badge)](https://github.com/neostandard/neostandard)
 [![node](https://img.shields.io/badge/node-22.16%2B-blue.svg?style=for-the-badge)](https://nodejs.org/docs/latest-v22.x/api)

@@ -1,7 +1,7 @@
 import { equal, ok, rejects } from 'node:assert/strict'
 import { test, wrap } from 'yieldx'
-import { createServer } from '../index.js'
-import { address, close, connect, listen, receive } from './helpers.js'
+import { createServer } from '../../index.js'
+import { address, close, connect, listen, receive } from '../helpers.js'
 
 const withProtocolServer = (tests) => wrap(
   tests,

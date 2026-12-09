@@ -2,8 +2,8 @@ import { deepEqual, equal } from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { test } from 'yieldx'
-import { createServer } from '../index.js'
-import { address, close, connect, listen } from './helpers.js'
+import { createServer } from '../../index.js'
+import { address, close, connect, listen } from '../helpers.js'
 
 const frames = [
   ['empty text frame', ''],

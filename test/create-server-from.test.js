@@ -43,7 +43,7 @@ export default async function * () {
       const wss = createServerFrom(server, (ws) => ws.send('secure'))
       try {
         await listen(server, 0, '127.0.0.1')
-        equal(await receive(address(server, 'wss'), { ca: cert }), 'secure')
+        equal(await receive(address(server, 'wss')), 'secure')
       } finally {
         await close(wss)
       }

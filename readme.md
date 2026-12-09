@@ -47,7 +47,7 @@ http.listen(8080)
 `wss` is an es module. `require('wss')` works as well, since node supports `require(esm)`.
 
 ### wss.createServer([options][, connectionListener])
-returns a new `Server`. an `https` server is created when `key` and `cert` (or `pfx`) are provided, otherwise it falls back to `http`. `options` are passed to the underlying server and to [`WebSocketServer`](https://github.com/websockets/ws/blob/master/doc/ws.md#new-websocketserveroptions-callback) (`path`, `maxPayload`, `perMessageDeflate`, `handleProtocols`, `clientTracking`, ...). plain http requests are answered with `426 Upgrade Required`. `connectionListener` is added to the `connection` event.
+returns a new `Server`. an `https` server is created when `key` and `cert` (or `pfx`) are provided, otherwise it falls back to `http`. `options` are passed to the underlying server and to [`WebSocketServer`](https://github.com/websockets/ws/blob/master/doc/ws.md#new-websocketserveroptions-callback) (`path`, `maxPayload`, `perMessageDeflate`, `handleProtocols`, `clientTracking`, ...), without binding automatically (`port`, `host`, and `noServer` are ignored in favor of explicit `server.listen(...)`). plain http requests are answered with `426 Upgrade Required`. `connectionListener` is added to the `connection` event.
 
 ```javascript
 import { readFileSync } from 'node:fs'
@@ -65,16 +65,19 @@ createServer({
 returns a new `Server` attached to an existing `http.Server` or `https.Server`. existing request listeners are left untouched. throws if no server is given.
 
 ### wss.Server
-extends `WebSocketServer` from [ws](https://www.npmjs.com/package/ws). also exported as default.
+extends `WebSocketServer` from [ws](https://www.npmjs.com/package/ws) and forwards `listening`, `close`, and `error` events from the underlying `http.Server` or `https.Server`. also exported as default.
 
 #### server.listen(...args)
-same signatures as [`net.Server.listen()`](https://nodejs.org/api/net.html#serverlisten): port, host, backlog, options object, unix socket path or handle. returns the `Server`.
+same signatures as [`net.Server.listen()`](https://nodejs.org/api/net.html#serverlisten): port, host, backlog, options object, unix socket path or handle. throws if the `Server` was constructed directly without an underlying `server`. returns the `Server`.
+
+#### server.address()
+returns the bound address `{ address, family, port }` (or unix socket path string, or `null` before listening) from the underlying server.
 
 #### server.listening
-`true` once the underlying server is listening, `false` after `close()`.
+`true` once the underlying server is listening, `false` once it closes (including when closed directly via `httpServer.close()`).
 
 #### server.close([callback])
-terminates connected clients, then closes the `WebSocketServer` and the underlying server.
+terminates connected clients and closes the underlying server. like `net.Server`, a closed `Server` can be restarted by calling `server.listen(...)` again. returns the `Server`.
 
 ### upgrading from v3
 - requires node `>=22.16.0`.

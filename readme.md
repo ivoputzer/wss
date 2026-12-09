@@ -6,7 +6,7 @@
 [![coverage](https://img.shields.io/coveralls/ivoputzer/wss.svg?style=flat-square)](https://coveralls.io/github/ivoputzer/wss)
 [![node](https://img.shields.io/badge/node-22.16%2B-blue.svg?style=flat-square)](https://nodejs.org/docs/latest-v22.x/api)
 [![version](https://img.shields.io/npm/v/wss.svg?style=flat-square&colorB=007EC6)](https://www.npmjs.com/package/wss)
-[![license](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square&colorB=007EC6)](https://spdx.org/licenses/MIT)
+[![license](https://img.shields.io/badge/license-WTFNMFPL-blue.svg?style=flat-square&colorB=007EC6)](https://spdx.org/licenses/WTFNMFPL)
 
 # wss
 

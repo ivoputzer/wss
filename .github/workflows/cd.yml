@@ -1,0 +1,60 @@
+name: CD / Auto-Publish
+on:
+  push:
+    branches: ['v4']
+  # workflow_run:
+  #   workflows: ['CI / PR Checks']
+  #   types: [completed]
+  #   branches: [main]
+
+permissions:
+  contents: write
+  id-token: write # required for provenance signing
+
+jobs:
+  publish:
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Check package payload
+        run: |
+          FILES=$(npm pack --dry-run --json | jq -r '.[0].files[].path' | sort)
+          echo "$FILES"
+          echo "$FILES" | grep -vxE 'index\.js|package\.json|readme\.md|LICENSE' && exit 1 || true
+
+      - name: Check npm version
+        id: version
+        run: |
+          NAME=$(jq -r .name package.json)
+          VERSION=$(jq -r .version package.json)
+          PUBLISHED=$(npm view "${NAME}@${VERSION}" version 2>/dev/null || true)
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ "$PUBLISHED" = "$VERSION" ]; then
+            echo "$NAME@$VERSION is already on npm. Skipping publish."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$NAME@$VERSION is not on npm yet. Proceeding with publish."
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # - name: Publish to npm
+      #   if: steps.version.outputs.publish == 'true'
+      #   run: npm publish --provenance --access public --tag latest
+
+      # - name: Create GitHub release
+      #   if: steps.version.outputs.publish == 'true'
+      #   env:
+      #     GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      #   run: |
+      #     VERSION="v${{ steps.version.outputs.version }}"
+      #     TARBALL=$(npm pack)
+      #     gh release create "$VERSION" "$TARBALL" --title "$VERSION" --latest --generate-notes

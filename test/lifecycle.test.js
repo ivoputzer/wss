@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'yieldx'
 import { Server, createServer, createServerFrom } from '../index.js'
-import { address, close, connect, listen } from './helpers.js'
+import { address, cert, close, connect, key, listen, receive } from './helpers.js'
 
 export default async function * () {
   yield test`Server`(async function * () {
@@ -40,6 +40,16 @@ export default async function * () {
       const wss = await listen(createServer(), { port: 0, host: '127.0.0.1' })
       try {
         await connect(address(wss))
+      } finally {
+        await close(wss)
+      }
+    })
+
+    yield test`.listen() binds to IPv6 loopback (::1)`(async () => {
+      const wss = await listen(createServer({ key, cert }, (ws) => ws.send('ipv6')), 0, '::1')
+      try {
+        equal(wss.address().family, 'IPv6')
+        equal(await receive(address(wss, 'wss')), 'ipv6')
       } finally {
         await close(wss)
       }

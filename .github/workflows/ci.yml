@@ -149,6 +149,7 @@ jobs:
               }[bump]
 
               const noRuntimeChanges = bump === "patch" && changed.length === 0
+              if (noRuntimeChanges) conclusion = "neutral"
               title = noRuntimeChanges
                 ? `⚪ none · ${base} (no runtime changes)`
                 : `${palette.dot} ${bump} · ${base} → ${next}`
@@ -179,6 +180,10 @@ jobs:
                 ? `Modified (${changed.map(f => `\`${f}\``).join(", ")})`
                 : "Unchanged (\`index.js\`, \`index.d.ts\`)"
 
+              const suggestedBump = noRuntimeChanges
+                ? `None — stay at \`${base}\` (no runtime changes)`
+                : `**\`${base}\` → \`${next}\` (\`${bump}\`)**`
+
               const lines = [
                 `### Version Impact (\`${context}\` vs \`${pkg.name}@${base}\`)`,
                 "",
@@ -187,7 +192,7 @@ jobs:
                 `| **Backwards compatibility** | ${backwardsStatus} |`,
                 `| **New test coverage** | ${forwardStatus} |`,
                 `| **Runtime files** | ${runtimeStatus} |`,
-                `| **Suggested bump** | **\`${base}\` → \`${next}\` (\`${bump}\`)** |`,
+                `| **Suggested bump** | ${suggestedBump} |`,
                 `| **Release gate (\`cd.yml\`)** | ${gate} |`
               ]
 

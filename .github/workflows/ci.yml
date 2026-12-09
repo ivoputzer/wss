@@ -1,5 +1,4 @@
-name: ci
-
+name: CI / PR Checks
 on:
   push:
     branches: ['**']

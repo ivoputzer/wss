@@ -1,181 +1,194 @@
-import { equal, ok, throws } from 'node:assert/strict'
-import { randomBytes } from 'node:crypto'
-import { once } from 'node:events'
-import { rm } from 'node:fs/promises'
-import { createServer as createHttpServer, get } from 'node:http'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { test } from 'yieldx'
-import { Server, createServer, createServerFrom } from '../index.js'
-import { address, cert, close, connect, key, listen, receive } from './helpers.js'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import {
+  WebSocketConnection,
+  WebSocketServer,
+  createServer,
+  createServerFrom,
+  preframeMessage
+} from '../src/index.js'
+import { defaultHttpHandler } from '../src/server.js'
 
-export default async function * () {
-  yield test`Server`(async function * () {
-    yield test`.listening goes false -> true -> false`(async () => {
-      const wss = createServer()
-      try {
-        equal(wss.listening, false)
-        await listen(wss, 0, '127.0.0.1')
-        equal(wss.listening, true)
-        await close(wss)
-        equal(wss.listening, false)
-      } finally {
-        await close(wss)
-      }
-    })
+const VALID_KEY = 'dGhlIHNhbXBsZSBub25jZQ=='
 
-    yield test`.listen() returns the instance and calls back on listening`(async () => {
-      const wss = createServer()
-      try {
-        const { promise, resolve } = Promise.withResolvers()
-        equal(wss.listen(0, '127.0.0.1', resolve), wss)
-        await promise
-        equal(wss.listening, true)
-      } finally {
-        await close(wss)
-      }
-    })
-
-    yield test`.listen() accepts an options object`(async () => {
-      const wss = await listen(createServer(), { port: 0, host: '127.0.0.1' })
-      try {
-        await connect(address(wss))
-      } finally {
-        await close(wss)
-      }
-    })
-
-    yield test`.listen() binds to IPv6 loopback (::1)`(async () => {
-      const wss = await listen(createServer({ key, cert }, (ws) => ws.send('ipv6')), 0, '::1')
-      try {
-        equal(wss.address().family, 'IPv6')
-        equal(await receive(address(wss, 'wss')), 'ipv6')
-      } finally {
-        await close(wss)
-      }
-    })
-
-    yield test`.listen() accepts a unix socket path`(async () => {
-      const socketPath = join(tmpdir(), `wss-${process.pid}-${Date.now()}.sock`)
-      const wss = await listen(createServer((ws) => ws.send('unix')), socketPath)
-      try {
-        const req = get({
-          socketPath,
-          headers: {
-            Connection: 'Upgrade',
-            Upgrade: 'websocket',
-            'Sec-WebSocket-Version': '13',
-            'Sec-WebSocket-Key': randomBytes(16).toString('base64')
-          }
-        })
-        const [res, socket, head] = await once(req, 'upgrade')
-        try {
-          equal(res.statusCode, 101)
-          const frame = head.length ? head : (await once(socket, 'data'))[0]
-          equal(frame.subarray(2, 2 + frame[1]).toString(), 'unix')
-        } finally {
-          socket.destroy()
-        }
-      } finally {
-        await close(wss)
-        await rm(socketPath, { force: true })
-      }
-    })
-
-    yield test`.close() terminates connected clients`(async () => {
-      const wss = await listen(createServer(), 0, '127.0.0.1')
-      try {
-        const client = await connect(address(wss))
-        const closed = once(client, 'close')
-        await close(wss)
-        const [{ code }] = await closed
-        equal(code, 1006)
-        equal(wss.clients.size, 0)
-      } finally {
-        await close(wss)
-      }
-    })
-
-    yield test`.close() works without a callback`(async () => {
-      const wss = await listen(createServer(), 0, '127.0.0.1')
-      equal(wss.close(), wss)
-      await once(wss, 'close')
-    })
-
-    yield test`.close() works without client tracking`(async () => {
-      const wss = await listen(createServer({ clientTracking: false }), 0, '127.0.0.1')
-      const client = await connect(address(wss))
-      client.close()
-      await once(client, 'close')
-      await close(wss)
-      equal(wss.listening, false)
-    })
-
-    yield test`.close() works without an underlying server`(async () => {
-      const wss = new Server({ noServer: true })
-      equal(wss.listening, false)
-      await close(wss)
-    })
-
-    yield test`.listening goes false when the underlying server is closed directly`(async () => {
-      const server = createHttpServer()
-      const wss = await listen(createServerFrom(server), 0, '127.0.0.1')
-      try {
-        await close(server)
-        equal(wss.listening, false)
-      } finally {
-        await close(wss)
-      }
-    })
-
-    yield test`.listen() works again after .close()`(async () => {
-      const wss = await listen(createServer((ws) => ws.send('again')), 0, '127.0.0.1')
-      try {
-        await close(wss)
-        const { promise, resolve } = Promise.withResolvers()
-        wss.listen(0, '127.0.0.1', resolve)
-        await promise
-        equal(wss.listening, true)
-        const client = await connect(address(wss))
-        const [{ data }] = await once(client, 'message')
-        equal(data, 'again')
-      } finally {
-        await close(wss)
-      }
-    })
-
-    yield test`.listen() throws a clear error without an underlying server`(async () => {
-      const wss = new Server({ noServer: true })
-      try {
-        throws(() => wss.listen(0), { name: 'Error', message: /cannot listen/ })
-      } finally {
-        await close(wss)
-      }
-    })
-
-    yield test`.listen() throws a clear error when ws owns the server`(async () => {
-      const wss = new Server({ port: 0, host: '127.0.0.1' })
-      try {
-        await once(wss, 'listening')
-        ok(wss.address().port > 0)
-        throws(() => wss.listen(0), { name: 'Error', message: /cannot listen/ })
-      } finally {
-        await close(wss)
-      }
-    })
-
-    yield test`forwards errors from the underlying server`(async () => {
-      const server = createHttpServer()
-      const wss = createServerFrom(server)
-      try {
-        const error = new Error('boom')
-        const received = once(wss, 'error')
-        server.emit('error', error)
-        const [err] = await received
-        equal(err, error)
-      } finally {
-        await close(wss)
-      }
-    })
-  }, { timeout: 5000 })
+function makeMockHttpServer (listening = false) {
+  return Object.assign(new EventEmitter(), {
+    listening,
+    listenCalls: [],
+    addr: { address: '127.0.0.1', family: 'IPv4', port: 9090 },
+    listen (...args) {
+      this.listening = true
+      this.listenCalls.push(args)
+      const last = args.at(-1)
+      if (typeof last === 'function') last()
+      return this
+    },
+    address () {
+      return this.addr
+    },
+    close (cb) {
+      this.listening = false
+      if (typeof cb === 'function') cb()
+    }
+  })
 }
+
+function makeMockSocket () {
+  return Object.assign(new EventEmitter(), {
+    destroyed: false,
+    writes: [],
+    setNoDelay () {},
+    cork () {},
+    uncork () {},
+    write (chunk, cb) {
+      this.writes.push(chunk)
+      if (typeof cb === 'function') cb()
+      return true
+    },
+    end (chunk) {
+      if (chunk) this.writes.push(chunk)
+      this.destroy()
+    },
+    destroy () {
+      if (this.destroyed) return
+      this.destroyed = true
+      this.emit('close')
+    }
+  })
+}
+
+function makeSelfSignedTls () {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  const spki = new Uint8Array(publicKey.export({ type: 'spki', format: 'der' }))
+  const encLen = (n) => n < 128 ? [n] : n < 256 ? [0x81, n] : [0x82, n >> 8, n & 0xff]
+  const wrap = (tag, body) => new Uint8Array([tag, ...encLen(body.length), ...body])
+  const seq = (...items) => {
+    const flat = new Uint8Array(items.reduce((n, a) => n + a.length, 0))
+    let o = 0
+    for (const a of items) { flat.set(a, o); o += a.length }
+    return wrap(0x30, flat)
+  }
+  const alg = new Uint8Array([0x30, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02])
+  const cn = seq(wrap(0x31, seq(new Uint8Array([0x06, 0x03, 0x55, 0x04, 0x03]), wrap(0x0c, new TextEncoder().encode('localhost')))))
+  const t0 = wrap(0x17, new TextEncoder().encode('250101000000Z'))
+  const t1 = wrap(0x17, new TextEncoder().encode('350101000000Z'))
+  const tbs = seq(wrap(0xa0, new Uint8Array([0x02, 0x01, 0x02])), new Uint8Array([0x02, 0x01, 0x01]), alg, cn, seq(t0, t1), cn, spki)
+  const sig = new Uint8Array(crypto.sign('sha256', tbs, privateKey))
+  const certDer = seq(tbs, alg, wrap(0x03, new Uint8Array([0x00, ...sig])))
+  const cert = `-----BEGIN CERTIFICATE-----\n${Buffer.from(certDer).toString('base64').match(/.{1,64}/g).join('\n')}\n-----END CERTIFICATE-----\n`
+  return { key: privateKey.export({ type: 'pkcs8', format: 'pem' }), cert }
+}
+
+test('Public exports, constructor validation, defaultHttpHandler, and TLS auto-selection', () => {
+  assert.equal(typeof WebSocketConnection, 'function')
+  assert.equal(typeof preframeMessage, 'function')
+
+  assert.throws(() => new WebSocketServer(null), TypeError)
+  assert.throws(() => new WebSocketServer({ server: makeMockHttpServer(), noServer: true }), TypeError)
+  assert.throws(() => new WebSocketServer({ server: {} }), TypeError)
+  assert.throws(() => createServerFrom(null), TypeError)
+  assert.throws(() => createServerFrom({}), TypeError)
+
+  // defaultHttpHandler responds 426 Upgrade Required
+  let status = 0
+  let headers = null
+  let body = ''
+  defaultHttpHandler({}, {
+    writeHead (s, h) { status = s; headers = h },
+    end (b) { body = b }
+  })
+  assert.equal(status, 426)
+  assert.equal(headers['sec-websocket-version'], '13')
+  assert.equal(body, 'Upgrade Required')
+
+  // createServer with function as first arg (HTTP) & with TLS { key, cert }
+  using wssHttp = createServer(() => {})
+  assert.equal(wssHttp.clients.size, 0)
+
+  const tls = makeSelfSignedTls()
+  using wssTls = createServer({ key: tls.key, cert: tls.cert })
+  assert.equal(wssTls.clients.size, 0)
+})
+
+test('WebSocketServer upgrade lifecycle, zero-copy broadcast, listen signatures, error forwarding, and close()', () => {
+  const srv = makeMockHttpServer()
+  let connected = 0
+  const wss = createServerFrom(srv, { closeServer: true, backlog: 256 }, () => { connected++ })
+
+  // Forward all listen() signatures & return this
+  assert.equal(wss.listen(8080), wss)
+  assert.equal(wss.listen(8080, () => {}), wss)
+  assert.equal(wss.listen(8080, '127.0.0.1'), wss)
+  assert.equal(wss.listen(8080, '127.0.0.1', () => {}), wss)
+  assert.equal(wss.listen(8080, '127.0.0.1', 128, () => {}), wss)
+  assert.equal(wss.listen('/tmp/fake.sock'), wss)
+  assert.deepEqual(wss.address(), srv.addr)
+
+  // Server error forwarding
+  let serverErr = null
+  wss.on('error', (e) => { serverErr = e })
+  srv.emit('error', new Error('listen-fail'))
+  assert.equal(serverErr.message, 'listen-fail')
+
+  // Invalid upgrade returns null and does not add client
+  const badSock = makeMockSocket()
+  srv.emit('upgrade', { method: 'POST', httpVersion: '1.1', headers: {} }, badSock, new Uint8Array(0))
+  assert.equal(wss.clients.size, 0)
+
+  // Valid upgrades + zero-copy broadcast (both raw & already pre-framed, skipping non-OPEN clients)
+  const req = {
+    method: 'GET',
+    httpVersion: '1.1',
+    url: '/',
+    headers: {
+      upgrade: 'websocket',
+      connection: 'Upgrade',
+      'sec-websocket-version': '13',
+      'sec-websocket-key': VALID_KEY
+    }
+  }
+  const s1 = makeMockSocket()
+  const s2 = makeMockSocket()
+  srv.emit('upgrade', req, s1, new Uint8Array(0))
+  srv.emit('upgrade', req, s2, new Uint8Array(0))
+  assert.equal(connected, 2)
+  assert.equal(wss.clients.size, 2)
+
+  assert.equal(wss.broadcast('hello-all'), 2)
+  const pre = preframeMessage('preframed-broadcast')
+  assert.equal(wss.broadcast(pre), 2)
+  assert.equal(s1.writes.at(-1), s2.writes.at(-1)) // exact same Uint8Array reference written to both!
+
+  // Put one client in CLOSING state -> broadcast writes only to remaining 1 OPEN client
+  const [firstClient] = wss.clients
+  firstClient.close(1000)
+  assert.equal(wss.broadcast('only-open'), 1)
+
+  // Close client removes it from clients Set
+  s1.destroy()
+  assert.equal(wss.clients.size, 1)
+
+  // Close server (ownsServer && listening) terminates remaining clients & invokes callback; repeated close() is idempotent
+  let closeCbRan = 0
+  wss.close(() => { closeCbRan++ })
+  wss.close(() => { closeCbRan++ })
+  wss.close()
+  assert.equal(closeCbRan, 2)
+  assert.equal(wss.clients.size, 0)
+  assert.equal(srv.listening, false)
+
+  // createServerFrom with listener as 2nd arg (no options) & noServer mode
+  const extSrv = makeMockHttpServer(true)
+  const wssExt = createServerFrom(extSrv, () => {})
+  let extClosed = false
+  wssExt.close(() => { extClosed = true })
+  assert.equal(extClosed, true)
+  assert.equal(extSrv.listening, true) // external server not closed when closeServer: false
+
+  const wssNoSrv = new WebSocketServer({ noServer: true })
+  assert.equal(wssNoSrv.address(), null)
+  assert.throws(() => wssNoSrv.listen(8080), /noServer/)
+  wssNoSrv.close()
+})

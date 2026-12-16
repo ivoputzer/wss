@@ -187,8 +187,18 @@ test('WebSocketServer upgrade lifecycle, zero-copy broadcast, listen signatures,
   assert.equal(extClosed, true)
   assert.equal(extSrv.listening, true) // external server not closed when closeServer: false
 
-  const wssNoSrv = new WebSocketServer({ noServer: true })
+  const wssNoSrv = new WebSocketServer({ noServer: true, zeroCopyBinary: true })
   assert.equal(wssNoSrv.address(), null)
   assert.throws(() => wssNoSrv.listen(8080), /noServer/)
+  const zcSock = makeMockSocket()
+  wssNoSrv.handleUpgrade(req, zcSock, new Uint8Array(0), (ws) => {
+    const slab = new Uint8Array(1024)
+    const raw = new Uint8Array([0x82, 0x82, 1, 2, 3, 4, 1 ^ 9, 2 ^ 9])
+    slab.set(raw, 16)
+    let got = null
+    ws.on('message', (d) => { got = d })
+    zcSock.emit('data', slab.subarray(16, 16 + raw.byteLength))
+    assert.equal(got.buffer, slab.buffer)
+  })
   wssNoSrv.close()
 })

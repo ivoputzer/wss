@@ -145,7 +145,21 @@ test('WebSocketConnection fragmented text & binary, interleaved ping/pong, and s
   sock.emit('data', buildClientFrame({ fin: true, opcode: OP_CONTINUATION, payload: new Uint8Array([5]) }))
 
   assert.deepEqual(inbox[1], { data: new Uint8Array([1, 2]), isBinary: true })
+  assert.equal(inbox[1].data.buffer.byteLength, 2) // default slices out of TCP slab!
   assert.deepEqual(inbox[2], { data: new Uint8Array([3, 4, 5]), isBinary: true })
+
+  // Verify zeroCopyBinary: true opt-in preserves zero-copy subarray over backing slab
+  const zcSock = makeVirtualSocket()
+  const zcWs = new WebSocketConnection(zcSock, { zeroCopyBinary: true })
+  const slab = new Uint8Array(4096)
+  const fBin = buildClientFrame({ fin: true, opcode: OP_BINARY, payload: new Uint8Array([9, 8, 7]) })
+  slab.set(fBin, 64)
+  let zcData = null
+  zcWs.on('message', (d) => { zcData = d })
+  zcSock.emit('data', slab.subarray(64, 64 + fBin.byteLength))
+  assert.equal(zcData.buffer, slab.buffer)
+  assert.deepEqual(zcData, new Uint8Array([9, 8, 7]))
+  zcWs.terminate()
 
   // Invalid UTF-8 on leading fragment (FIN=0) immediately fails with 1007!
   let closedCode = 0

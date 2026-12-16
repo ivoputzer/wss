@@ -208,7 +208,7 @@ test('DoD 1: Native Node WebSocket client <-> wss createServer (subprotocols, br
   assert.equal(wss.clients.size, 2)
 
   // Empty string, 200B medium frame (len=126), 128 KiB binary frame (len=127), and zero-copy broadcast
-  const big128k = crypto.getRandomValues(new Uint8Array(131072))
+  const big128k = crypto.randomFillSync(new Uint8Array(131072))
   const mediumStr = '₿€🚀—codin.gg—'.repeat(25)
 
   const allDone = new Promise((resolve) => {

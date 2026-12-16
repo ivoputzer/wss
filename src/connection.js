@@ -22,6 +22,7 @@ export class WebSocketConnection extends EventEmitter {
   #socket
   #parser
   #protocol
+  #zeroCopyBinary
   #readyState = 1
   #closeCode = 1006
   #closeReason = ''
@@ -33,10 +34,11 @@ export class WebSocketConnection extends EventEmitter {
   #binParts = []
   #binTotal = 0
 
-  constructor (socket, { maxPayload = 10485760, protocol = '' } = {}) {
+  constructor (socket, { maxPayload = 10485760, protocol = '', zeroCopyBinary = false } = {}) {
     super()
     this.#socket = socket
     this.#protocol = protocol
+    this.#zeroCopyBinary = Boolean(zeroCopyBinary)
     this.#parser = new FrameParser(maxPayload)
 
     socket.on('data', (chunk) => this.#onData(chunk))
@@ -156,7 +158,7 @@ export class WebSocketConnection extends EventEmitter {
     }
 
     if (fin && this.#fragMode === 0) {
-      this.emit('message', payload, true)
+      this.emit('message', this.#zeroCopyBinary ? payload : payload.slice(), true)
       return true
     }
     if (!fin) {

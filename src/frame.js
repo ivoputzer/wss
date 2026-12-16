@@ -1,4 +1,4 @@
-const EMPTY = new Uint8Array(0)
+export const EMPTY = new Uint8Array(0)
 const encoder = new TextEncoder()
 
 export const PREFRAMED = Symbol.for('wss.preframed')
@@ -107,6 +107,14 @@ export function encodeFrame (opcode, payload = EMPTY, fin = true) {
   out.set(hdr, 0)
   out.set(payload, hdr.byteLength)
   return out
+}
+
+export function encodeCloseFrame (code, reasonBytes = EMPTY) {
+  const body = new Uint8Array(2 + reasonBytes.byteLength)
+  body[0] = (code >>> 8) & 0xff
+  body[1] = code & 0xff
+  if (reasonBytes.byteLength > 0) body.set(reasonBytes, 2)
+  return encodeFrame(OP_CLOSE, body)
 }
 
 export function preframeMessage (data, options) {

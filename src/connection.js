@@ -8,6 +8,11 @@ import {
 const reasonEncoder = new TextEncoder()
 const reasonDecoder = new TextDecoder('utf-8', { fatal: true })
 
+const DEFAULT_TIMERS = {
+  setTimeout: (fn, ms) => setTimeout(fn, ms).unref(),
+  clearTimeout: (id) => clearTimeout(id)
+}
+
 export class WebSocketConnection extends EventEmitter {
   static CONNECTING = 0
   static OPEN = 1
@@ -23,6 +28,9 @@ export class WebSocketConnection extends EventEmitter {
   #parser
   #protocol
   #zeroCopyBinary
+  #closeTimeoutMs
+  #timers
+  #closeTimer = null
   #readyState = 1
   #closeCode = 1006
   #closeReason = ''
@@ -34,11 +42,16 @@ export class WebSocketConnection extends EventEmitter {
   #binParts = []
   #binTotal = 0
 
-  constructor (socket, { maxPayload = 10485760, protocol = '', zeroCopyBinary = false } = {}) {
+  constructor (socket, {
+    maxPayload = 10485760, protocol = '', zeroCopyBinary = false,
+    closeTimeoutMs = 5000, timers = DEFAULT_TIMERS
+  } = {}) {
     super()
     this.#socket = socket
     this.#protocol = protocol
     this.#zeroCopyBinary = Boolean(zeroCopyBinary)
+    this.#closeTimeoutMs = closeTimeoutMs
+    this.#timers = timers
     this.#parser = new FrameParser(maxPayload)
 
     socket.on('data', (chunk) => this.#onData(chunk))
@@ -49,6 +62,7 @@ export class WebSocketConnection extends EventEmitter {
       this.terminate()
     })
     socket.once('close', () => {
+      this.#clearCloseTimer()
       this.#readyState = 3
       this.#textParts = ''
       this.#binParts.length = 0
@@ -62,9 +76,14 @@ export class WebSocketConnection extends EventEmitter {
   get bufferedAmount () { return this.#socket.writableLength }
   get remoteAddress () { return this.#socket.remoteAddress }
 
-  feedHead (head) {
-    if (head && head.byteLength > 0) this.#onData(head)
+  #clearCloseTimer () {
+    if (this.#closeTimer !== null) {
+      this.#timers.clearTimeout(this.#closeTimer)
+      this.#closeTimer = null
+    }
   }
+
+  feedHead (head) { if (head && head.byteLength > 0) this.#onData(head) }
 
   #onData (chunk) {
     if (this.#failed || this.#readyState === 3) return
@@ -84,28 +103,22 @@ export class WebSocketConnection extends EventEmitter {
     } else {
       this.terminate()
     }
+    return false
   }
 
   #handleCloseFrame (payload) {
     const len = payload.byteLength
-    if (len === 1) {
-      this.#failConnection(1002)
-      return false
-    }
+    if (len === 1) return this.#failConnection(1002)
     let code = 1005
     let reason = ''
     if (len >= 2) {
       code = (payload[0] << 8) | payload[1]
-      if (!isValidCloseCode(code)) {
-        this.#failConnection(1002)
-        return false
-      }
+      if (!isValidCloseCode(code)) return this.#failConnection(1002)
       if (len > 2) {
         try {
           reason = reasonDecoder.decode(payload.subarray(2))
         } catch {
-          this.#failConnection(1007)
-          return false
+          return this.#failConnection(1007)
         }
       }
     }
@@ -135,6 +148,7 @@ export class WebSocketConnection extends EventEmitter {
       }
       return this.#handleCloseFrame(payload)
     }
+    if (this.#closeSent) return true
 
     const mode = opcode === OP_CONTINUATION ? this.#fragMode : opcode
     if (mode === OP_TEXT) {
@@ -143,8 +157,7 @@ export class WebSocketConnection extends EventEmitter {
       try {
         part = this.#textDecoder.decode(payload, { stream: !fin })
       } catch {
-        this.#failConnection(1007)
-        return false
+        return this.#failConnection(1007)
       }
       if (fin) {
         const msg = this.#textParts === '' ? part : this.#textParts + part
@@ -192,9 +205,7 @@ export class WebSocketConnection extends EventEmitter {
       throw err
     }
     if (data?.[PREFRAMED] === true || options?.preframed === true) {
-      if (!(data instanceof Uint8Array)) {
-        throw new TypeError('Pre-framed payload must be a Uint8Array')
-      }
+      if (!(data instanceof Uint8Array)) throw new TypeError('Pre-framed payload must be a Uint8Array')
       this.#socket.write(data, cb)
       return
     }
@@ -212,9 +223,7 @@ export class WebSocketConnection extends EventEmitter {
 
   #sendControl (opcode, data = EMPTY, cb) {
     const payload = data === EMPTY ? EMPTY : normalizePayload(data).payload
-    if (payload.byteLength > 125) {
-      throw new RangeError('Control frame payload cannot exceed 125 bytes')
-    }
+    if (payload.byteLength > 125) throw new RangeError('Control frame payload cannot exceed 125 bytes')
     if (this.#readyState !== 1) return false
     this.#socket.write(encodeFrame(opcode, payload), cb)
     return true
@@ -224,29 +233,27 @@ export class WebSocketConnection extends EventEmitter {
   pong (data, cb) { return this.#sendControl(OP_PONG, data, cb) }
 
   close (code = 1000, reason = '') {
-    if (!isValidCloseCode(code)) {
-      throw new RangeError(`Invalid WebSocket close code: ${code}`)
-    }
+    if (!isValidCloseCode(code)) throw new RangeError(`Invalid WebSocket close code: ${code}`)
     const text = String(reason)
     const reasonBytes = text === '' ? EMPTY : reasonEncoder.encode(text)
-    if (reasonBytes.byteLength > 123) {
-      throw new RangeError('Close reason cannot exceed 123 UTF-8 bytes')
-    }
+    if (reasonBytes.byteLength > 123) throw new RangeError('Close reason cannot exceed 123 UTF-8 bytes')
     if (this.#readyState >= 2) return
     this.#closeCode = code
     this.#closeReason = text
     this.#closeSent = true
     this.#readyState = 2
+    if (this.#closeTimeoutMs > 0) {
+      this.#closeTimer = this.#timers.setTimeout(() => this.terminate(), this.#closeTimeoutMs)
+    }
     this.#socket.write(encodeCloseFrame(code, reasonBytes))
   }
 
   terminate () {
     if (this.#readyState === 3) return
+    this.#clearCloseTimer()
     this.#readyState = 3
     this.#socket.destroy()
   }
 
-  [Symbol.dispose] () {
-    this.terminate()
-  }
+  [Symbol.dispose] () { this.terminate() }
 }

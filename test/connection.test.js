@@ -230,11 +230,54 @@ test('WebSocketConnection close handshake variants, close validation, and error/
     ws.close(1000, 'ignored-second-close') // no-op when already CLOSING
 
     const writeCountAfterClose = s.writes.length
+    let lateMsg = false
+    ws.on('message', () => { lateMsg = true })
+    // Incoming data frames after closeSent === true are ignored
+    s.emit('data', buildClientFrame({ opcode: OP_TEXT, payload: new Uint8Array([65]) }))
+    assert.equal(lateMsg, false)
     s.emit('data', buildClientFrame({ opcode: OP_PING, payload: new Uint8Array([1]) }))
     assert.equal(s.writes.length, writeCountAfterClose) // no auto-pong in CLOSING state!
 
     s.emit('data', buildClientFrame({ opcode: OP_CLOSE, payload: new Uint8Array([0x03, 0xe8]) }))
     assert.equal(ws.readyState, 3)
+  }
+
+  // 5b. Deterministic 0ms fake-timer close handshake timeout & closeTimeoutMs: 0 disable
+  {
+    const scheduled = new Map()
+    let nextId = 1
+    const fakeTimers = {
+      setTimeout (fn, ms) {
+        const id = nextId++
+        scheduled.set(id, { fn, ms })
+        return id
+      },
+      clearTimeout (id) {
+        scheduled.delete(id)
+      }
+    }
+
+    const sHang = makeVirtualSocket()
+    const wsHang = new WebSocketConnection(sHang, { closeTimeoutMs: 2500, timers: fakeTimers })
+    let hangCloseCode = 0
+    wsHang.on('close', (code) => { hangCloseCode = code })
+    wsHang.close(1000, 'timeout-test')
+    assert.equal(wsHang.readyState, 2)
+    assert.equal(scheduled.size, 1)
+    const [[, entry]] = scheduled
+    assert.equal(entry.ms, 2500)
+
+    // Trigger fake clock synchronously (0ms wall-clock sleep)
+    entry.fn()
+    assert.equal(wsHang.readyState, 3)
+    assert.equal(hangCloseCode, 1000)
+    assert.equal(scheduled.size, 0)
+
+    const sNoTimer = makeVirtualSocket()
+    const wsNoTimer = new WebSocketConnection(sNoTimer, { closeTimeoutMs: 0, timers: fakeTimers })
+    wsNoTimer.close(1000)
+    assert.equal(scheduled.size, 0)
+    wsNoTimer.terminate()
   }
 
   // 6. Server-initiated ws.close(1000, 'bye') followed by protocol error from client -> immediate terminate

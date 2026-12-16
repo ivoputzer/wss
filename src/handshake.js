@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 const KEY_RE = /^[A-Za-z0-9+/]{22}==$/
 const TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
+const noop = () => {}
 
 const RES_400 = 'HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'
 const RES_403 = 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'
@@ -32,6 +33,17 @@ function isHttp11OrAbove (httpVersion) {
   return major === 1 && minor >= 1
 }
 
+function extractPathname (rawUrl) {
+  if (typeof rawUrl !== 'string' || rawUrl === '') return '/'
+  const qIdx = rawUrl.indexOf('?')
+  const clean = qIdx === -1 ? rawUrl : rawUrl.slice(0, qIdx)
+  if (clean.startsWith('/')) return clean
+  const schemeIdx = clean.indexOf('://')
+  if (schemeIdx === -1) return clean
+  const slashIdx = clean.indexOf('/', schemeIdx + 3)
+  return slashIdx === -1 ? '/' : clean.slice(slashIdx)
+}
+
 function negotiateProtocol (header, subprotocols, req) {
   if (typeof header !== 'string' || !subprotocols) return ''
   const requested = []
@@ -42,7 +54,13 @@ function negotiateProtocol (header, subprotocols, req) {
   }
   if (typeof subprotocols === 'function') {
     const picked = subprotocols(requested, req)
-    return typeof picked === 'string' ? picked : ''
+    if (picked === '' || picked === false || picked === null || picked === undefined) {
+      return ''
+    }
+    if (typeof picked !== 'string' || !TOKEN_RE.test(picked) || !requested.includes(picked)) {
+      return null
+    }
+    return picked
   }
   const allowed = subprotocols instanceof Set
     ? subprotocols
@@ -52,6 +70,7 @@ function negotiateProtocol (header, subprotocols, req) {
 
 export function performHandshake (req, socket, options = {}) {
   if (socket.destroyed) return null
+  socket.on('error', noop)
 
   if (req.method !== 'GET' || !isHttp11OrAbove(req.httpVersion)) {
     return rejectUpgrade(socket, RES_400)
@@ -87,10 +106,7 @@ export function performHandshake (req, socket, options = {}) {
   }
 
   if (options.path !== null && options.path !== undefined) {
-    const rawUrl = typeof req.url === 'string' ? req.url : '/'
-    const qIdx = rawUrl.indexOf('?')
-    const pathname = qIdx === -1 ? rawUrl : rawUrl.slice(0, qIdx)
-    if (pathname !== options.path) {
+    if (extractPathname(req.url) !== options.path) {
       return rejectUpgrade(socket, RES_404)
     }
   }

@@ -1,50 +1,29 @@
 {
   "name": "wss",
-  "version": "4.0.0",
-  "description": "wrapper built upon ws module that provides standard server api only.",
-  "author": "Ivo von Putzer Reibegg <ivo.putzer@gmail.com> (https://github.com/ivoputzer)",
-  "homepage": "https://github.com/ivoputzer/wss#readme",
-  "keywords": [
-    "RFC-6455",
-    "WebSocket",
-    "WebSocketServer",
-    "real-time"
-  ],
+  "version": "4.0.0-draft.0",
+  "description": "High-performance zero-dependency pure ES2026 RFC 6455 WebSocket server",
   "type": "module",
-  "main": "index.js",
-  "types": "index.d.ts",
+  "main": "./src/index.js",
   "exports": {
-    ".": {
-      "types": "./index.d.ts",
-      "default": "./index.js"
-    }
+    ".": "./src/index.js"
   },
   "files": [
-    "index.js",
-    "index.d.ts"
+    "src"
   ],
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/ivoputzer/wss.git"
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.0.0"
   },
   "scripts": {
     "lint": "eslint",
-    "test": "yieldx",
-    "lcov": "node --test --import yieldx/compat/to-native --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info 'test/**/*.test.js'"
-  },
-  "engines": {
-    "node": ">=22.16.0"
-  },
-  "dependencies": {
-    "ws": "^8.23.1"
+    "test": "node --test --experimental-test-coverage --test-coverage-include='src/**/*.js' --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=100 'test/*.test.js'",
+    "fuzz": "yieldx -p 2 test/*.fuzz.js",
+    "test:dod": "node --test test/interop.dod.js",
+    "bench": "node bench/throughput.js"
   },
   "devDependencies": {
-    "eslint": "^10.16.0",
-    "neostandard": "^0.14.2",
-    "yieldx": "0.0.0-draft.2"
-  },
-  "license": "WTFNMFPL",
-  "bugs": {
-    "url": "https://github.com/ivoputzer/wss/issues"
+    "eslint": "^9.39.0",
+    "neostandard": "^0.12.0",
+    "yieldx": "*"
   }
 }

@@ -102,6 +102,10 @@ export class WebSocketServer extends EventEmitter {
   }
 
   handleUpgrade (req, socket, head, callback) {
+    if (this.#closed) {
+      socket.destroy()
+      return null
+    }
     const result = performHandshake(req, socket, this.#options)
     if (result === null) return null
 
@@ -121,12 +125,16 @@ export class WebSocketServer extends EventEmitter {
     return ws
   }
 
-  broadcast (data, options) {
+  broadcast (data, options = {}) {
+    const maxBuffered = options.maxBufferedAmount ?? Infinity
     const framed = data?.[PREFRAMED] === true
       ? data
       : preframeMessage(data, options)
     let count = 0
-    for (const ws of this.#clients.values().filter((c) => c.readyState === 1)) {
+    const targets = this.#clients.values().filter(
+      (c) => c.readyState === 1 && c.bufferedAmount <= maxBuffered
+    )
+    for (const ws of targets) {
       ws.send(framed)
       count++
     }

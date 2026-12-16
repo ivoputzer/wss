@@ -101,6 +101,19 @@ Measured via `npm run bench` (`bench/throughput.js`) over live loopback TCP sock
 | Echo `64 KiB` | 100,000 | `65,536 B` | `2,527.2` | **39,570** | **2,473.13** |
 | Broadcast `1 -> 200` | 400,000 | `256 B` | `869.2` | **460,212** | `112.36` |
 
+### Head-to-Head vs `ws` (`npm run bench:compare`)
+
+Median of 3 interleaved rounds (`perMessageDeflate: false`, pure JS with `0` C++ addons) against `ws` v8.23.3 on Node.js `v26.15.0` (`darwin-arm64`):
+
+| Workload | `wss` (`msgs/sec`) | `ws` (`msgs/sec`) | `wss` (`MB/s`) | `ws` (`MB/s`) | `wss` vs `ws` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Echo `64 B` (Binary) | **1,389,685** | 1,179,164 | **84.8** | 72.0 | **1.18x** |
+| Echo `~64 B` (UTF-8 String) | **908,280** | 819,541 | **55.4** | 50.0 | **1.11x** |
+| Echo `4 KiB` (Binary) | **392,170** | 213,688 | **1,531.9** | 834.7 | **1.84x** |
+| Echo `64 KiB` (Binary) | 32,982 | **39,060** | 2,061.4 | **2,441.3** | `0.84x` |
+| Broadcast `1 -> 200` (UTF-8) | **348,788** | 292,201 | **89.8** | 75.2 | **1.19x** |
+| Broadcast `1 -> 200` (Binary) | **435,717** | 388,601 | **106.4** | 94.9 | **1.12x** |
+
 ---
 
 ## Quality Gates
@@ -110,7 +123,8 @@ npm run lint      # neostandard (ES2026)
 npm test          # 100% line, 100% branch, and 100% function coverage (< 100ms)
 npm run fuzz      # yieldx parallel SWAR & RFC 6455 wire fuzzers
 npm run test:dod  # Node WebSocket + Raw TCP Torture + TLS + Headless Chromium
-npm run bench     # Live TCP echo & 1-to-200 broadcast throughput benchmark
+npm run bench          # Live TCP echo & 1-to-200 broadcast throughput benchmark
+npm run bench:compare  # Interleaved head-to-head benchmark: wss vs npm ws
 ```
 
 ## License

@@ -37,6 +37,7 @@ function makeMockHttpServer (listening = false) {
 
 function makeMockSocket () {
   return Object.assign(new EventEmitter(), {
+    writableLength: 0,
     destroyed: false,
     writes: [],
     setNoDelay () {},
@@ -161,6 +162,12 @@ test('WebSocketServer upgrade lifecycle, zero-copy broadcast, listen signatures,
   assert.equal(wss.broadcast(pre), 2)
   assert.equal(s1.writes.at(-1), s2.writes.at(-1)) // exact same Uint8Array reference written to both!
 
+  // Backpressure threshold (maxBufferedAmount) + binary option skips stalled client s2
+  s2.writableLength = 32768
+  assert.equal(wss.broadcast('binary-tick', { maxBufferedAmount: 16384, binary: true }), 1)
+  assert.equal(s1.writes.at(-1)[0], 0x82) // OP_BINARY
+  s2.writableLength = 0
+
   // Put one client in CLOSING state -> broadcast writes only to remaining 1 OPEN client
   const [firstClient] = wss.clients
   firstClient.close(1000)
@@ -179,13 +186,22 @@ test('WebSocketServer upgrade lifecycle, zero-copy broadcast, listen signatures,
   assert.equal(wss.clients.size, 0)
   assert.equal(srv.listening, false)
 
-  // createServerFrom with listener as 2nd arg (no options) & noServer mode
+  // createServerFrom with listener as 2nd arg (no options) & listener teardown hygiene
   const extSrv = makeMockHttpServer(true)
   const wssExt = createServerFrom(extSrv, () => {})
+  assert.equal(extSrv.listenerCount('upgrade'), 1)
+  assert.equal(extSrv.listenerCount('error'), 1)
   let extClosed = false
   wssExt.close(() => { extClosed = true })
   assert.equal(extClosed, true)
   assert.equal(extSrv.listening, true) // external server not closed when closeServer: false
+  assert.equal(extSrv.listenerCount('upgrade'), 0)
+  assert.equal(extSrv.listenerCount('error'), 0)
+
+  // Calling handleUpgrade after close() destroys socket and returns null
+  const postCloseSock = makeMockSocket()
+  assert.equal(wssExt.handleUpgrade(req, postCloseSock, new Uint8Array(0), () => {}), null)
+  assert.equal(postCloseSock.destroyed, true)
 
   const wssNoSrv = new WebSocketServer({ noServer: true, zeroCopyBinary: true })
   assert.equal(wssNoSrv.address(), null)

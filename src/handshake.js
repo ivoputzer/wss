@@ -17,10 +17,8 @@ export function computeAcceptKey (key) {
 }
 
 function rejectUpgrade (socket, response) {
-  if (!socket.destroyed) {
-    socket.write(response)
-    socket.destroy()
-  }
+  socket.write(response)
+  socket.destroy()
   return null
 }
 

@@ -5,7 +5,7 @@ import { PREFRAMED, preframeMessage } from './frame.js'
 import { performHandshake } from './handshake.js'
 import { WebSocketConnection } from './connection.js'
 
-function defaultHttpHandler (_req, res) {
+export function defaultHttpHandler (_req, res) {
   res.writeHead(426, {
     'content-type': 'text/plain; charset=utf-8',
     'sec-websocket-version': '13'

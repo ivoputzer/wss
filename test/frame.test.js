@@ -2,12 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   FrameParser,
+  IS_LE,
   OP_BINARY,
   OP_CONTINUATION,
   OP_PING,
   OP_PONG,
   OP_TEXT,
   PREFRAMED,
+  buildMaskWord,
   encodeCloseFrame,
   encodeFrame,
   encodeHeader,
@@ -28,7 +30,13 @@ test('isValidCloseCode enforces RFC 6455 §7.4 wire rules', () => {
   }
 })
 
-test('unmaskInPlace SWAR matches byte-by-byte scalar XOR across all alignments and lengths', () => {
+test('unmaskInPlace SWAR matches byte-by-byte scalar XOR across all alignments and endianness', () => {
+  assert.equal(typeof IS_LE, 'boolean')
+  const mask4 = new Uint8Array([0x11, 0x22, 0x33, 0x44])
+  assert.equal(buildMaskWord(mask4, 0, true) >>> 0, 0x44332211)
+  assert.equal(buildMaskWord(mask4, 0, false) >>> 0, 0x11223344)
+  assert.equal(buildMaskWord(mask4, 1, false) >>> 0, 0x22334411)
+
   const mask = new Uint8Array([0xa5, 0x5a, 0xf0, 0x0f])
   for (let offset = 0; offset < 8; offset++) {
     for (const len of [0, 1, 2, 3, 7, 8, 9, 10, 11, 15, 16, 31, 64, 129]) {
@@ -158,4 +166,36 @@ test('FrameParser rejects all RFC 6455 protocol errors (1002) and maxPayload bom
   const pLim = new FrameParser(10)
   assert.equal(pLim.push(buildClientFrame({ fin: false, opcode: OP_BINARY, payload: new Uint8Array(6) }), () => {}), 0)
   assert.equal(pLim.push(buildClientFrame({ fin: true, opcode: OP_CONTINUATION, payload: new Uint8Array(5) }), () => {}), 1009)
+})
+
+test('FrameParser O(N) chunk-queue handles 256 KiB frame trickled in 512 B chunks and straddled 0-byte frames', () => {
+  const parser = new FrameParser()
+  assert.equal(parser.push(new Uint8Array(0), () => {}), 0)
+
+  // Straddled 0-byte frame (hits #consume(0, true) EMPTY path)
+  const emptyFrame = buildClientFrame({ opcode: OP_BINARY, payload: new Uint8Array(0) })
+  let gotEmpty = null
+  assert.equal(parser.push(emptyFrame.subarray(0, 2), () => {}), 0)
+  assert.equal(parser.push(emptyFrame.subarray(2), (_fin, _op, p) => { gotEmpty = p }), 0)
+  assert.equal(gotEmpty.byteLength, 0)
+
+  // 256 KiB frame trickled in 512 B chunks: O(N) linear time (< 50ms) and single flatten allocation
+  const size = 262144
+  const expected = new Uint8Array(size)
+  for (let i = 0; i < size; i++) expected[i] = (i * 31 + 7) & 0xff
+  const wire = buildClientFrame({ opcode: OP_BINARY, payload: expected })
+
+  let received = null
+  const heapBefore = process.memoryUsage().heapUsed
+  const t0 = performance.now()
+  for (let off = 0; off < wire.byteLength; off += 512) {
+    const slice = wire.subarray(off, Math.min(wire.byteLength, off + 512))
+    assert.equal(parser.push(slice, (_fin, _op, p) => { received = p }), 0)
+  }
+  const elapsedMs = performance.now() - t0
+  const heapDelta = process.memoryUsage().heapUsed - heapBefore
+
+  assert.deepEqual(received, expected)
+  assert.ok(elapsedMs < 50, `Expected linear O(N) trickle < 50ms, took ${elapsedMs.toFixed(2)}ms`)
+  assert.ok(heapDelta < 4 * 1024 * 1024, `Expected bounded O(N) memory delta, got ${heapDelta} bytes`)
 })

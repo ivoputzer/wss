@@ -53,7 +53,7 @@ function makeSelfSignedTls () {
   const tbs = seq(wrap(0xa0, new Uint8Array([0x02, 0x01, 0x02])), new Uint8Array([0x02, 0x01, 0x01]), alg, cn, seq(t0, t1), cn, spki)
   const sig = new Uint8Array(crypto.sign('sha256', tbs, privateKey))
   const certDer = seq(tbs, alg, wrap(0x03, new Uint8Array([0x00, ...sig])))
-  const toPem = (label, der) => `-----BEGIN ${label}-----\n${Buffer.from(der).toString('base64').match(/.{1,64}/g).join('\n')}\n-----END${label}-----\n`
+  const toPem = (label, der) => `-----BEGIN ${label}-----\n${Buffer.from(der).toString('base64').match(/.{1,64}/g).join('\n')}\n-----END ${label}-----\n`
   return {
     key: privateKey.export({ type: 'pkcs8', format: 'pem' }),
     cert: toPem('CERTIFICATE', certDer)
@@ -101,7 +101,6 @@ async function rawTcpHandshake (port, extraBytes = new Uint8Array(0)) {
   combined.set(extraBytes, reqBytes.byteLength)
   sock.write(combined)
 
-  const chunks = []
   const frames = []
   let headerParsed = false
   let buf = new Uint8Array(0)
@@ -142,7 +141,8 @@ async function rawTcpHandshake (port, extraBytes = new Uint8Array(0)) {
         if (idx !== -1) {
           headerParsed = true
           const headStr = str.slice(0, idx)
-          assert.ok(headStr.startsWith('HTTP/1.1 101'), `Expected 101, got ${headStr}`) assert.ok(headStr.toLowerCase().includes(`sec-websocket-accept: ${expectedAccept.toLowerCase()}`))
+          assert.ok(headStr.startsWith('HTTP/1.1 101'), `Expected 101, got ${headStr}`)
+          assert.ok(headStr.toLowerCase().includes(`sec-websocket-accept: ${expectedAccept.toLowerCase()}`))
           buf = buf.slice(idx + 4)
           parseIncoming()
           resolve()
@@ -187,7 +187,8 @@ test('DoD 1: Native Node WebSocket client <-> wss createServer (subprotocols, br
   await new Promise((resolve) => wss.listen(0, '127.0.0.1', resolve))
   const { port } = wss.address()
 
-  const c1 = new WebSocket(`ws://127.0.0.1:${port}/echo?token=42`, ['unknown', 'chat.v2']) const c2 = new WebSocket(`ws://127.0.0.1:${port}/echo?token=42`, ['chat.v2'])
+  const c1 = new WebSocket(`ws://127.0.0.1:${port}/echo?token=42`, ['unknown', 'chat.v2'])
+  const c2 = new WebSocket(`ws://127.0.0.1:${port}/echo?token=42`, ['chat.v2'])
   c1.binaryType = 'arraybuffer'
   c2.binaryType = 'arraybuffer'
 
@@ -305,7 +306,25 @@ test('DoD 3: TLS (wss://) + createServerFrom(httpsServer) + noServer manual upgr
   const tlsOpts = makeSelfSignedTls()
   const httpsServer = https.createServer(tlsOpts)
   const wssAttached = createServerFrom(httpsServer, (ws) => {
-    ws.on('message', (msg) => ws.send(`tls:${msg}`)) }) const wssNoServer = new WebSocketServer({ noServer: true }) wssNoServer.on('connection', (ws) => ws.send('routed-noserver'))  const plainHttp = http.createServer() plainHttp.on('upgrade', (req, socket, head) => { if (req.url === '/custom') { wssNoServer.handleUpgrade(req, socket, head, (ws) => wssNoServer.emit('connection', ws, req)) } else { socket.destroy() } })  await new Promise((resolve) => httpsServer.listen(0, '127.0.0.1', resolve)) await new Promise((resolve) => plainHttp.listen(0, '127.0.0.1', resolve))  // Verify noServer upgrade const nsClient = new WebSocket(`ws://127.0.0.1:${plainHttp.address().port}/custom`)
+    ws.on('message', (msg) => ws.send(`tls:${msg}`))
+  })
+  const wssNoServer = new WebSocketServer({ noServer: true })
+  wssNoServer.on('connection', (ws) => ws.send('routed-noserver'))
+
+  const plainHttp = http.createServer()
+  plainHttp.on('upgrade', (req, socket, head) => {
+    if (req.url === '/custom') {
+      wssNoServer.handleUpgrade(req, socket, head, (ws) => wssNoServer.emit('connection', ws, req))
+    } else {
+      socket.destroy()
+    }
+  })
+
+  await new Promise((resolve) => httpsServer.listen(0, '127.0.0.1', resolve))
+  await new Promise((resolve) => plainHttp.listen(0, '127.0.0.1', resolve))
+
+  // Verify noServer upgrade
+  const nsClient = new WebSocket(`ws://127.0.0.1:${plainHttp.address().port}/custom`)
   const nsMsg = await new Promise((resolve) => nsClient.addEventListener('message', (e) => resolve(e.data)))
   assert.equal(nsMsg, 'routed-noserver')
   nsClient.close()

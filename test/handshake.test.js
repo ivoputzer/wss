@@ -75,6 +75,8 @@ test('performHandshake rejects invalid method, HTTP version, Upgrade, Connection
     assert.equal(performHandshake(req, sock), null)
     assert.equal(sock.destroyed, true)
     assert.ok(sock.writes[0].startsWith('HTTP/1.1 400 Bad Request'))
+    // Abrupt EPIPE / ECONNRESET after rejection write must never throw unhandled 'error'
+    assert.doesNotThrow(() => sock.emit('error', new Error('EPIPE')))
   }
 
   const sock426 = makeMockSocket()
@@ -93,6 +95,26 @@ test('performHandshake enforces options.path (404), verifyOrigin (403), and subp
 
   const sDefaultUrl = makeMockSocket()
   assert.deepEqual(performHandshake(makeReq({ url: undefined }), sDefaultUrl, { path: '/' }), { protocol: '' })
+
+  const sEmptyUrl = makeMockSocket()
+  assert.deepEqual(performHandshake(makeReq({ url: '' }), sEmptyUrl, { path: '/' }), { protocol: '' })
+
+  // Absolute-form HTTP request URIs (RFC 9112 §3.2.2)
+  const sAbsPath = makeMockSocket()
+  assert.deepEqual(
+    performHandshake(makeReq({ url: 'http://127.0.0.1:8080/ws?token=1' }), sAbsPath, { path: '/ws' }),
+    { protocol: '' }
+  )
+
+  const sAbsRoot = makeMockSocket()
+  assert.deepEqual(
+    performHandshake(makeReq({ url: 'http://127.0.0.1:8080?token=1' }), sAbsRoot, { path: '/' }),
+    { protocol: '' }
+  )
+
+  const sAsterisk = makeMockSocket()
+  assert.equal(performHandshake(makeReq({ url: '*' }), sAsterisk, { path: '/ws' }), null)
+  assert.ok(sAsterisk.writes[0].startsWith('HTTP/1.1 404 Not Found'))
 
   const s404 = makeMockSocket()
   assert.equal(performHandshake(makeReq({ url: '/other' }), s404, { path: '/ws' }), null)
@@ -140,6 +162,24 @@ test('performHandshake enforces options.path (404), verifyOrigin (403), and subp
     performHandshake(makeReq({}, { 'sec-websocket-protocol': 'a' }), sFnNone, { subprotocols: () => false }),
     { protocol: '' }
   )
+
+  for (const emptyReturn of ['', null, undefined]) {
+    const sEmpty = makeMockSocket()
+    assert.deepEqual(
+      performHandshake(makeReq({}, { 'sec-websocket-protocol': 'a' }), sEmpty, { subprotocols: () => emptyReturn }),
+      { protocol: '' }
+    )
+  }
+
+  // Selector returning non-string, CRLF header injection, or unoffered protocol -> rejected 400
+  for (const badPick of [42, 'a\r\nX-Injected: 1', 'not-offered']) {
+    const sBadPick = makeMockSocket()
+    assert.equal(
+      performHandshake(makeReq({}, { 'sec-websocket-protocol': 'a, b' }), sBadPick, { subprotocols: () => badPick }),
+      null
+    )
+    assert.ok(sBadPick.writes[0].startsWith('HTTP/1.1 400 Bad Request'))
+  }
 
   const sBadToken = makeMockSocket()
   assert.equal(

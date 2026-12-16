@@ -45,6 +45,8 @@ export class WebSocketServer extends EventEmitter {
       subprotocols = null,
       verifyOrigin = null,
       zeroCopyBinary = false,
+      closeTimeoutMs = 5000,
+      timers,
       backlog = 511,
       closeServer = false,
       key,
@@ -60,7 +62,9 @@ export class WebSocketServer extends EventEmitter {
       maxPayload,
       subprotocols,
       verifyOrigin,
-      zeroCopyBinary: Boolean(zeroCopyBinary)
+      zeroCopyBinary: Boolean(zeroCopyBinary),
+      closeTimeoutMs,
+      timers
     }
 
     if (typeof connectionListener === 'function') {
@@ -104,7 +108,9 @@ export class WebSocketServer extends EventEmitter {
     const ws = new WebSocketConnection(socket, {
       maxPayload: this.#options.maxPayload,
       protocol: result.protocol,
-      zeroCopyBinary: this.#options.zeroCopyBinary
+      zeroCopyBinary: this.#options.zeroCopyBinary,
+      closeTimeoutMs: this.#options.closeTimeoutMs,
+      timers: this.#options.timers
     })
     this.#clients.add(ws)
     ws.once('close', () => {

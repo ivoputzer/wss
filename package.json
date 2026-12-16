@@ -2,15 +2,36 @@
   "name": "wss",
   "version": "4.0.0-draft.0",
   "description": "High-performance zero-dependency pure ES2026 RFC 6455 WebSocket server",
+  "keywords": [
+    "websocket",
+    "wss",
+    "ws",
+    "rfc6455",
+    "server",
+    "zero-dependency",
+    "es2026",
+    "nodejs"
+  ],
+  "homepage": "https://github.com/codin-gg/wss#readme",
+  "bugs": {
+    "url": "https://github.com/codin-gg/wss/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/codin-gg/wss.git"
+  },
+  "license": "MIT",
+  "author": "Ivo von Putzer Reibegg <ivo.putzer@gmail.com> (https://github.com/ivoputzer)",
   "type": "module",
   "main": "./src/index.js",
   "exports": {
     ".": "./src/index.js"
   },
   "files": [
-    "src"
+    "src",
+    "LICENSE",
+    "README.md"
   ],
-  "license": "MIT",
   "engines": {
     "node": ">=24.0.0"
   },
@@ -20,12 +41,12 @@
     "fuzz": "yieldx -p 2 test/*.fuzz.js",
     "test:dod": "node --test test/interop.dod.js",
     "bench": "node bench/throughput.js",
-    "bench:compare": "node bench/compare.js"
+    "bench:compare": "node bench/throughput.js --compare-ws"
   },
   "devDependencies": {
     "eslint": "^9.39.0",
     "neostandard": "^0.12.0",
     "ws": "^8.23.3",
-    "yieldx": "*"
+    "yieldx": "^0.0.0-draft.2"
   }
 }

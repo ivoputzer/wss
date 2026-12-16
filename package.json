@@ -19,11 +19,13 @@
     "test": "node --test --experimental-test-coverage --test-coverage-include='src/**/*.js' --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=100 'test/*.test.js'",
     "fuzz": "yieldx -p 2 test/*.fuzz.js",
     "test:dod": "node --test test/interop.dod.js",
-    "bench": "node bench/throughput.js"
+    "bench": "node bench/throughput.js",
+    "bench:compare": "node bench/compare.js"
   },
   "devDependencies": {
     "eslint": "^9.39.0",
     "neostandard": "^0.12.0",
+    "ws": "^8.23.3",
     "yieldx": "*"
   }
 }

@@ -18,7 +18,6 @@ export class WebSocketConnection extends EventEmitter {
   static OPEN = 1
   static CLOSING = 2
   static CLOSED = 3
-
   CONNECTING = 0
   OPEN = 1
   CLOSING = 2
@@ -71,10 +70,21 @@ export class WebSocketConnection extends EventEmitter {
     })
   }
 
-  get readyState () { return this.#readyState }
-  get protocol () { return this.#protocol }
-  get bufferedAmount () { return this.#socket.writableLength }
-  get remoteAddress () { return this.#socket.remoteAddress }
+  get readyState () {
+    return this.#readyState
+  }
+
+  get protocol () {
+    return this.#protocol
+  }
+
+  get bufferedAmount () {
+    return this.#socket.writableLength
+  }
+
+  get remoteAddress () {
+    return this.#socket.remoteAddress
+  }
 
   #clearCloseTimer () {
     if (this.#closeTimer !== null) {
@@ -83,7 +93,11 @@ export class WebSocketConnection extends EventEmitter {
     }
   }
 
-  feedHead (head) { if (head && head.byteLength > 0) this.#onData(head) }
+  feedHead (head) {
+    if (head && head.byteLength > 0) {
+      this.#onData(head)
+    }
+  }
 
   #onData (chunk) {
     if (this.#failed || this.#readyState === 3) return
@@ -229,8 +243,13 @@ export class WebSocketConnection extends EventEmitter {
     return true
   }
 
-  ping (data, cb) { return this.#sendControl(OP_PING, data, cb) }
-  pong (data, cb) { return this.#sendControl(OP_PONG, data, cb) }
+  ping (data, cb) {
+    return this.#sendControl(OP_PING, data, cb)
+  }
+
+  pong (data, cb) {
+    return this.#sendControl(OP_PONG, data, cb)
+  }
 
   close (code = 1000, reason = '') {
     if (!isValidCloseCode(code)) throw new RangeError(`Invalid WebSocket close code: ${code}`)
@@ -255,5 +274,7 @@ export class WebSocketConnection extends EventEmitter {
     this.#socket.destroy()
   }
 
-  [Symbol.dispose] () { this.terminate() }
+  [Symbol.dispose] () {
+    this.terminate()
+  }
 }

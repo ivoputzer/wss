@@ -28,22 +28,30 @@ export function buildMaskWord (m, lead, isLe = IS_LE) {
 export function unmaskInPlace (payload, mask4) {
   const len = payload.byteLength
   if (len < 8) {
-    for (let i = 0; i < len; i++) payload[i] ^= mask4[i & 3]
+    for (let i = 0; i < len; i++) {
+      payload[i] ^= mask4[i & 3]
+    }
     return payload
   }
 
   const base = payload.byteOffset
   const lead = (4 - (base & 3)) & 3
   let i = 0
-  for (; i < lead; i++) payload[i] ^= mask4[i & 3]
+  for (; i < lead; i++) {
+    payload[i] ^= mask4[i & 3]
+  }
 
   const maskWord = buildMaskWord(mask4, lead)
   const wordCount = (len - lead) >>> 2
   const u32 = new Uint32Array(payload.buffer, base + lead, wordCount)
-  for (let w = 0; w < wordCount; w++) u32[w] ^= maskWord
+  for (let w = 0; w < wordCount; w++) {
+    u32[w] ^= maskWord
+  }
 
   i += wordCount << 2
-  for (; i < len; i++) payload[i] ^= mask4[i & 3]
+  for (; i < len; i++) {
+    payload[i] ^= mask4[i & 3]
+  }
   return payload
 }
 

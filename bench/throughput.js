@@ -296,6 +296,18 @@ const workloads = [
       opcode: 0x02,
       payloadBytes: new Uint8Array(4096).fill(0x62),
       totalFrames: 100_000,
+      zeroCopyBinary: false,
+      NpmWsServer
+    })
+  },
+  {
+    label: 'Echo 4 KiB (Bin, zeroCopy)',
+    exec: (eng, NpmWsServer) => runEchoBench(eng, {
+      label: 'Echo 4 KiB (Bin, zeroCopy)',
+      opcode: 0x02,
+      payloadBytes: new Uint8Array(4096).fill(0x62),
+      totalFrames: 100_000,
+      zeroCopyBinary: true,
       NpmWsServer
     })
   },
@@ -306,6 +318,18 @@ const workloads = [
       opcode: 0x02,
       payloadBytes: new Uint8Array(65536).fill(0x63),
       totalFrames: 100_000,
+      zeroCopyBinary: false,
+      NpmWsServer
+    })
+  },
+  {
+    label: 'Echo 64 KiB (Bin, zeroCopy)',
+    exec: (eng, NpmWsServer) => runEchoBench(eng, {
+      label: 'Echo 64 KiB (Bin, zeroCopy)',
+      opcode: 0x02,
+      payloadBytes: new Uint8Array(65536).fill(0x63),
+      totalFrames: 100_000,
+      zeroCopyBinary: true,
       NpmWsServer
     })
   },
@@ -330,14 +354,14 @@ if (!compareWs) {
     `\nwss v4.0.0 — RFC 6455 Throughput Benchmark (Node ${process.version}, ${process.platform}-${process.arch})\n`
   )
   console.log(
-    `${'Workload'.padEnd(26)} | ${pad('Frames', 8)} | ${pad('Payload', 8)} | ` +
+    `${'Workload'.padEnd(27)} | ${pad('Frames', 8)} | ${pad('Payload', 8)} | ` +
     `${pad('Time (ms)', 9)} | ${pad('msgs/sec', 12)} | ${pad('MB/s', 9)}`
   )
-  console.log('-'.repeat(87))
+  console.log('-'.repeat(88))
   for (const w of workloads) {
     const r = await w.exec('wss')
     console.log(
-      `${r.label.padEnd(26)} | ${pad(r.frames, 8)} | ${pad(r.size, 8)} | ` +
+      `${r.label.padEnd(27)} | ${pad(r.frames, 8)} | ${pad(r.size, 8)} | ` +
       `${pad(r.ms, 9)} | ${pad(Math.round(r.msgsPerSec).toLocaleString('en-US'), 12)} | ` +
       `${pad(r.mbPerSec.toFixed(2), 9)}`
     )
@@ -346,7 +370,7 @@ if (!compareWs) {
 } else {
   const wsInfo = await resolveOptionalWs()
   if (!wsInfo?.WebSocketServer) {
-    console.error('Could not resolve "ws". Run with: npx -p ws node bench/throughput.js --compare-ws')
+    console.error('Could not resolve "ws". Run with: npx -p ws npm run bench:compare')
     process.exitCode = 1
   } else {
     const rounds = Number(process.env.BENCH_ROUNDS || 3)
@@ -356,10 +380,10 @@ if (!compareWs) {
       `pure JS (0 C++ addons), median of ${rounds} interleaved round(s)\n`
     )
     console.log(
-      `${'Workload'.padEnd(26)} | ${pad('wss (msgs/s)', 13)} | ${pad('ws (msgs/s)', 13)} | ` +
+      `${'Workload'.padEnd(27)} | ${pad('wss (msgs/s)', 13)} | ${pad('ws (msgs/s)', 13)} | ` +
       `${pad('wss MB/s', 9)} | ${pad('ws MB/s', 9)} | ${pad('Speedup', 8)}`
     )
-    console.log('-'.repeat(93))
+    console.log('-'.repeat(94))
     for (const w of workloads) {
       await w.exec('wss', wsInfo.WebSocketServer)
       await w.exec('ws', wsInfo.WebSocketServer)
@@ -383,7 +407,7 @@ if (!compareWs) {
       const ratio = wssMed / wsMed
 
       console.log(
-        `${w.label.padEnd(26)} | ${pad(Math.round(wssMed).toLocaleString('en-US'), 13)} | ` +
+        `${w.label.padEnd(27)} | ${pad(Math.round(wssMed).toLocaleString('en-US'), 13)} | ` +
         `${pad(Math.round(wsMed).toLocaleString('en-US'), 13)} | ` +
         `${pad(wssMb.toFixed(1), 9)} | ${pad(wsMb.toFixed(1), 9)} | ` +
         `${pad(`${ratio.toFixed(2)}x`, 8)}`

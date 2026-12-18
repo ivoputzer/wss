@@ -1,26 +1,27 @@
 {
   "name": "wss",
   "version": "4.0.0",
-  "description": "wrapper built upon ws module that provides standard server api only.",
+  "description": "zero-dependency rfc 6455 websocket server for node.js.",
   "author": "Ivo von Putzer Reibegg <ivo.putzer@gmail.com> (https://github.com/ivoputzer)",
   "homepage": "https://github.com/ivoputzer/wss#readme",
   "keywords": [
     "RFC-6455",
     "WebSocket",
     "WebSocketServer",
-    "real-time"
+    "real-time",
+    "zero-dependency"
   ],
   "type": "module",
-  "main": "index.js",
-  "types": "index.d.ts",
+  "main": "./src/index.js",
+  "types": "./index.d.ts",
   "exports": {
     ".": {
       "types": "./index.d.ts",
-      "default": "./index.js"
+      "default": "./src/index.js"
     }
   },
   "files": [
-    "index.js",
+    "src",
     "index.d.ts"
   ],
   "repository": {
@@ -29,18 +30,21 @@
   },
   "scripts": {
     "lint": "eslint",
-    "test": "yieldx",
-    "lcov": "node --test --import yieldx/compat/to-native --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info 'test/**/*.test.js'"
+    "test": "[ -f node_modules/yieldx/package.json ] || rm -rf node_modules; sh -c 'exec node --test --import yieldx/compat/to-native \"$@\" \"test/**/*.test.js\"' --",
+    "test:fast": "yieldx",
+    "lcov": "npm test -- --experimental-test-coverage --test-coverage-include='src/**/*.js' --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info",
+    "fuzz": "yieldx -p 2 test/*.fuzz.js",
+    "test:dod": "node --test test/interop.dod.js",
+    "bench": "node bench/throughput.js",
+    "bench:compare": "node bench/throughput.js --compare-ws"
   },
   "engines": {
     "node": ">=22.16.0"
   },
-  "dependencies": {
-    "ws": "^8.23.1"
-  },
   "devDependencies": {
     "eslint": "^10.16.0",
     "neostandard": "^0.14.2",
+    "testbump": "^2.0.7",
     "yieldx": "0.0.0-draft.2"
   },
   "license": "WTFNMFPL",

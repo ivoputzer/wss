@@ -1,4 +1,5 @@
 node_modules/
+coverage/
 lcov.info
 
 todo.md

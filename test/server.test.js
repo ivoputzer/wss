@@ -1,4 +1,4 @@
-import { equal, ok, throws } from 'node:assert/strict'
+import { equal, throws } from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { rm } from 'node:fs/promises'
@@ -6,7 +6,7 @@ import { createServer as createHttpServer, get } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'yieldx'
-import { Server, createServer, createServerFrom } from '../index.js'
+import { Server, createServer, createServerFrom } from '../src/index.js'
 import { address, cert, close, connect, key, listen, receive } from './helpers.js'
 
 export default async function * () {
@@ -153,12 +153,13 @@ export default async function * () {
       }
     })
 
-    yield test`.listen() throws a clear error when ws owns the server`(async () => {
+    yield test`new Server({ port, host }) does not auto-bind until .listen() is called`(async () => {
       const wss = new Server({ port: 0, host: '127.0.0.1' })
       try {
-        await once(wss, 'listening')
-        ok(wss.address().port > 0)
-        throws(() => wss.listen(0), { name: 'Error', message: /cannot listen/ })
+        equal(wss.listening, false)
+        equal(wss.address(), null)
+        await listen(wss, 0, '127.0.0.1')
+        equal(wss.listening, true)
       } finally {
         await close(wss)
       }

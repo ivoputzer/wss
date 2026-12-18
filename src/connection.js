@@ -70,21 +70,10 @@ export class WebSocketConnection extends EventEmitter {
     })
   }
 
-  get readyState () {
-    return this.#readyState
-  }
-
-  get protocol () {
-    return this.#protocol
-  }
-
-  get bufferedAmount () {
-    return this.#socket.writableLength
-  }
-
-  get remoteAddress () {
-    return this.#socket.remoteAddress
-  }
+  get readyState () { return this.#readyState }
+  get protocol () { return this.#protocol }
+  get bufferedAmount () { return this.#socket.writableLength }
+  get remoteAddress () { return this.#socket.remoteAddress }
 
   #clearCloseTimer () {
     if (this.#closeTimer !== null) {
@@ -110,6 +99,11 @@ export class WebSocketConnection extends EventEmitter {
     this.#failed = true
     this.#closeCode = code
     this.#closeReason = ''
+    if (code === 1009 && this.listenerCount('error') > 0) {
+      const err = new RangeError('Max payload size exceeded')
+      err.code = 'WS_ERR_UNSUPPORTED_MESSAGE_LENGTH'
+      this.emit('error', err)
+    }
     if (!this.#closeSent) {
       this.#closeSent = true
       this.#readyState = 2

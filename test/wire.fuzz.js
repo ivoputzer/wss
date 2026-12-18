@@ -10,7 +10,7 @@ import {
   OP_PONG,
   OP_TEXT
 } from '../src/frame.js'
-import { buildClientFrame } from './helpers.js'
+import { buildClientFrame } from './frame-helpers.js'
 
 function createPrng (seed) {
   let s = seed >>> 0

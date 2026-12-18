@@ -2,7 +2,7 @@ import { deepEqual, equal, ok, rejects } from 'node:assert/strict'
 import { once } from 'node:events'
 import { STATUS_CODES } from 'node:http'
 import { fuzz, test, wrap } from 'yieldx'
-import { Server, createServer } from '../index.js'
+import { Server, createServer } from '../src/index.js'
 import { address, cert, close, connect, key, listen, pfx, receive } from './helpers.js'
 
 const withServer = (tests, options) => wrap(
@@ -74,6 +74,7 @@ export default async function * () {
           equal(res.status, 426)
           equal(res.headers.get('content-type'), 'text/plain')
           equal(res.headers.get('content-length'), String(STATUS_CODES[426].length))
+          equal(res.headers.get('sec-websocket-version'), '13')
           equal(await res.text(), method === 'HEAD' ? '' : STATUS_CODES[426])
         }
       ))
@@ -114,6 +115,7 @@ export default async function * () {
     yield test`accepts port and host options without throwing`(async () => {
       const wss = createServer({ port: 0, host: '127.0.0.1' })
       try {
+        equal(wss.listening, false)
         await listen(wss, 0, '127.0.0.1')
         await connect(address(wss))
       } finally {

@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { createServer as createHttpServer } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
 import { test } from 'yieldx'
-import { Server, createServerFrom } from '../index.js'
+import { Server, createServerFrom } from '../src/index.js'
 import { address, cert, close, connect, key, listen, receive } from './helpers.js'
 
 export default async function * () {
@@ -65,7 +65,7 @@ export default async function * () {
       }
     })
 
-    yield test`reflects the state of an already listening server`(async () => {
+    yield test`reflects the state of an already listening server and closes it by default`(async () => {
       const server = await listen(createHttpServer(), 0, '127.0.0.1')
       const wss = createServerFrom(server)
       try {
@@ -74,6 +74,19 @@ export default async function * () {
         await close(wss)
       }
       equal(server.listening, false)
+    })
+
+    yield test`honors { closeServer: false } and accepts (server, options, connectionListener)`(async () => {
+      const server = await listen(createHttpServer(), 0, '127.0.0.1')
+      const options = Object.freeze({ path: '/ws', closeServer: false })
+      const wss = createServerFrom(server, options, (ws) => ws.send('kept-open'))
+      try {
+        equal(await receive(address(server, 'ws', '/ws')), 'kept-open')
+        await close(wss)
+        equal(server.listening, true)
+      } finally {
+        await close(server)
+      }
     })
 
     yield test`forwards options without mutating them`(async () => {

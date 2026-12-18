@@ -1,4 +1,9 @@
 node_modules/
 coverage/
+lcov.info
+
+todo.md
+
+*.DS_Store
 *.log
-.DS_Store
+*.tgz

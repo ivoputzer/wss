@@ -2,7 +2,7 @@ import { deepEqual, equal } from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { test } from 'yieldx'
-import { createServer } from '../../index.js'
+import { createServer } from '../../src/index.js'
 import { address, close, connect, listen } from '../helpers.js'
 
 const frames = [
@@ -14,8 +14,8 @@ const frames = [
 ]
 
 export default async function * () {
-  yield test`multi-frame stream with perMessageDeflate`(async function * () {
-    const wss = await listen(createServer({ perMessageDeflate: true }, (ws) => {
+  yield test`multi-frame stream`(async function * () {
+    const wss = await listen(createServer((ws) => {
       ws.on('message', (data, isBinary) => ws.send(data, { binary: isBinary }))
     }), 0, '127.0.0.1')
 

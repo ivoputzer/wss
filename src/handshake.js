@@ -5,11 +5,12 @@ const KEY_RE = /^[A-Za-z0-9+/]{22}==$/
 const TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
 const noop = () => {}
 
-const RES_400 = 'HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'
-const RES_403 = 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'
-const RES_404 = 'HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n'
+const RES_400 = 'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
+const RES_403 = 'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
+const RES_404 = 'HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
 const RES_426 =
   'HTTP/1.1 426 Upgrade Required\r\n' +
+  'Content-Length: 0\r\n' +
   'Connection: close\r\n' +
   'Sec-WebSocket-Version: 13\r\n\r\n'
 

@@ -5,12 +5,13 @@ import { PREFRAMED, preframeMessage } from './frame.js'
 import { performHandshake } from './handshake.js'
 import { WebSocketConnection } from './connection.js'
 
-export function defaultHttpHandler (_req, res) {
+export function defaultHttpHandler (req, res) {
   res.writeHead(426, {
-    'content-type': 'text/plain; charset=utf-8',
+    'content-type': 'text/plain',
+    'content-length': '16',
     'sec-websocket-version': '13'
   })
-  res.end('Upgrade Required')
+  res.end(req.method === 'HEAD' ? undefined : 'Upgrade Required')
 }
 
 export class WebSocketServer extends EventEmitter {
@@ -23,6 +24,8 @@ export class WebSocketServer extends EventEmitter {
   #closed = false
   #onUpgrade = null
   #onServerError = null
+  #onListening = null
+  #onServerClose = null
 
   constructor (options = {}, connectionListener) {
     super()
@@ -48,11 +51,10 @@ export class WebSocketServer extends EventEmitter {
       closeTimeoutMs = 5000,
       timers,
       backlog = 511,
-      closeServer = false,
+      closeServer = true,
       key,
       cert,
-      pfx,
-      passphrase
+      pfx
     } = options
 
     this.#noServer = Boolean(noServer)
@@ -81,8 +83,8 @@ export class WebSocketServer extends EventEmitter {
       } else {
         const isTls = Boolean((key && cert) || pfx)
         this.#server = isTls
-          ? https.createServer({ key, cert, pfx, passphrase }, defaultHttpHandler)
-          : http.createServer(defaultHttpHandler)
+          ? https.createServer(options, defaultHttpHandler)
+          : http.createServer(options, defaultHttpHandler)
         this.#ownsServer = true
       }
 
@@ -92,13 +94,32 @@ export class WebSocketServer extends EventEmitter {
         })
       }
       this.#onServerError = (err) => this.emit('error', err)
-      this.#server.on('upgrade', this.#onUpgrade)
-      this.#server.on('error', this.#onServerError)
+      this.#onListening = () => this.emit('listening')
+      this.#onServerClose = () => this.emit('close')
+      this.#attachServer()
     }
+  }
+
+  #attachServer () {
+    this.#server.on('upgrade', this.#onUpgrade)
+    this.#server.on('error', this.#onServerError)
+    this.#server.on('listening', this.#onListening)
+    this.#server.on('close', this.#onServerClose)
+  }
+
+  #detachServer () {
+    this.#server.off('upgrade', this.#onUpgrade)
+    this.#server.off('error', this.#onServerError)
+    this.#server.off('listening', this.#onListening)
+    this.#server.off('close', this.#onServerClose)
   }
 
   get clients () {
     return this.#clients
+  }
+
+  get listening () {
+    return Boolean(this.#server && this.#server.listening)
   }
 
   handleUpgrade (req, socket, head, callback) {
@@ -143,7 +164,11 @@ export class WebSocketServer extends EventEmitter {
 
   listen (...args) {
     if (this.#noServer) {
-      throw new Error('Cannot call listen() on a noServer WebSocketServer')
+      throw new Error('cannot listen on a noServer WebSocketServer')
+    }
+    if (this.#closed) {
+      this.#closed = false
+      this.#attachServer()
     }
     if (typeof args[0] === 'number') {
       if (args.length === 1) {
@@ -175,8 +200,7 @@ export class WebSocketServer extends EventEmitter {
     this.#closed = true
 
     if (this.#server) {
-      this.#server.off('upgrade', this.#onUpgrade)
-      this.#server.off('error', this.#onServerError)
+      this.#detachServer()
     }
 
     for (const ws of this.#clients) {
@@ -184,7 +208,7 @@ export class WebSocketServer extends EventEmitter {
     }
     this.#clients.clear()
 
-    if (this.#ownsServer && this.#server && this.#server.listening) {
+    if (this.#ownsServer && this.#server.listening) {
       this.#server.close((err) => {
         this.emit('close')
         if (typeof cb === 'function') cb(err)
@@ -207,14 +231,13 @@ export function createServer (options, connectionListener) {
 
 export function createServerFrom (server, options, connectionListener) {
   if (!server || typeof server.on !== 'function') {
-    throw new TypeError('Expected an HTTP or HTTPS server instance')
+    throw new TypeError('must provide server')
   }
-  if (typeof options === 'function') {
-    connectionListener = options
-    options = {}
+  if (typeof options === 'function' || options === undefined) {
+    ;[connectionListener, options] = [options, connectionListener]
   }
   return new WebSocketServer(
-    { ...options, server, closeServer: Boolean(options?.closeServer) },
+    { ...options, server, closeServer: options?.closeServer ?? true },
     connectionListener
   )
 }

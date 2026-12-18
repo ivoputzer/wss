@@ -1,67 +1,75 @@
-name: ci
-
+name: CI / PR Checks
 on:
   push:
-    branches:
-      - main
+    branches: ['**']
   pull_request:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   lint:
-    name: lint (neostandard)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 26
+          node-version: lts/*
           cache: npm
       - run: npm ci
       - run: npm run lint
 
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - run: npm run lcov
+      - uses: coverallsapp/github-action@v2
+        with:
+          file: lcov.info
+
   test:
-    name: test (node ${{ matrix.node }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        node: [24, 26]
+        node-version: ['22.16.0', '22', '24', '26']
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: ${{ matrix.node }}
+          node-version: ${{ matrix.node-version }}
           cache: npm
       - run: npm ci
-      - run: npm test
+      - run: npm run test:fast
 
   fuzz:
-    name: fuzz (yieldx)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 26
+          node-version: lts/*
           cache: npm
       - run: npm ci
       - run: npm run fuzz
 
   dod:
-    name: test:dod (node 26 + headless chrome)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 26
+          node-version: '26'
           cache: npm
       - id: chrome
         uses: browser-actions/setup-chrome@v1
@@ -69,3 +77,191 @@ jobs:
       - run: npm run test:dod
         env:
           CHROME_BIN: ${{ steps.chrome.outputs.chrome-path }}
+
+  contract:
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - name: Evaluate SemVer contract
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          NAME=$(jq -r .name package.json)
+          BASE_VERSION=$(npm view "$NAME" version)
+          BASELINE_TAG="v$BASE_VERSION"
+
+          # Trust only the git tag matching the live npm version
+          for TAG in $(git tag -l); do
+            [ "$TAG" = "$BASELINE_TAG" ] || git tag -d "$TAG"
+          done
+
+          LOG_FILE=$(mktemp)
+          PAYLOAD_FILE=$(mktemp)
+          trap 'rm -f "$LOG_FILE" "$PAYLOAD_FILE"' EXIT
+
+          BUMP=$(npx testbump --verbose 2>"$LOG_FILE" || true)
+          CHANGED_FILES=$(git diff --name-only "$BASELINE_TAG" HEAD -- index.js index.d.ts src/)
+
+          BASE_VERSION="$BASE_VERSION" BUMP="$BUMP" CHANGED_FILES="$CHANGED_FILES" LOG_FILE="$LOG_FILE" PAYLOAD_FILE="$PAYLOAD_FILE" node --input-type=module -e '
+            import { readFileSync, appendFileSync, writeFileSync } from "node:fs"
+
+            const pkg = JSON.parse(readFileSync("package.json", "utf8"))
+            const base = process.env.BASE_VERSION
+            const tag = `v${base}`
+            const bump = process.env.BUMP.trim()
+            const context = process.env.GITHUB_EVENT_NAME === "pull_request" ? "PR" : "branch"
+            const changed = process.env.CHANGED_FILES.split("\n").filter(Boolean)
+            const rawLog = readFileSync(process.env.LOG_FILE, "utf8")
+
+            // Strip "[testbump] undefined" noise and deduplicate double-logged failure blocks
+            const cleanLog = rawLog
+              .split("\n")
+              .filter(line => line.trim() !== "[testbump] undefined")
+              .join("\n")
+              .replace(/(\n▶ [^\n]+[\s\S]+?ℹ duration_ms [\d.]+\n[\s\S]*?)\1/g, "$1")
+
+            const extractSection = (key, marker) => {
+              const re = new RegExp(`^\\[testbump\\] \\(Scenario ${key} [^\\n]*${marker}[^\\n]*$`, "m")
+              const m = re.exec(cleanLog)
+              if (!m) return { pass: null, failed: [] }
+              const header = m[0]
+              const rest = cleanLog.slice(m.index + header.length)
+              const nextIdx = rest.search(/\n\[testbump\] /)
+              const body = nextIdx === -1 ? rest : rest.slice(0, nextIdx)
+              const failIdx = body.indexOf("✖ failing tests:")
+              const scope = failIdx === -1 ? body : body.slice(failIdx)
+              const allFailed = [...new Set([...scope.matchAll(/^✖ (.+?) \([\d.]+m?s\)$/gm)].map(x => x[1]))]
+              const leafFailed = allFailed.filter(name => !name.endsWith(".js"))
+              const failed = leafFailed.length > 0 ? leafFailed : allFailed
+              const pass = key === "A" ? header.includes("✅ YES") : header.includes("➖ NO")
+              return { pass, failed }
+            }
+
+            const oldTestsOnNewCode = extractSection("A", "Are old contracts intact\\?")
+            const newTestsOnOldCode = extractSection("B", "Are there new test contracts\\?")
+
+            let conclusion = "success"
+            let title = ""
+            let summary = ""
+            let label = ""
+            let color = ""
+
+            if (!["major", "minor", "patch"].includes(bump)) {
+              conclusion = "failure"
+              title = "❌ evaluation failed"
+              summary = `Failed to evaluate this ${context} against published baseline \`${pkg.name}@${base}\` (\`${tag}\`).`
+            } else {
+              const [maj, min, pat] = base.split(".").map(Number)
+              const next = bump === "major" ? `${maj + 1}.0.0` : bump === "minor" ? `${maj}.${min + 1}.0` : `${maj}.${min}.${pat + 1}`
+              const palette = {
+                major: { dot: "🔴", color: "cf222e" },
+                minor: { dot: "🟠", color: "fb8500" },
+                patch: { dot: "🟢", color: "2da44e" }
+              }[bump]
+
+              const noRuntimeChanges = bump === "patch" && changed.length === 0
+              if (noRuntimeChanges) conclusion = "neutral"
+              title = noRuntimeChanges
+                ? `⚪ none · ${base} (no runtime changes)`
+                : `${palette.dot} ${bump} · ${base} → ${next}`
+
+              if (!noRuntimeChanges) {
+                label = bump
+                color = palette.color
+              }
+
+              let gate = `🔒 Held at \`${pkg.version}\` (will not publish on merge)`
+              if (pkg.version === next) {
+                gate = `🚀 Armed at \`${pkg.version}\` (will publish on merge)`
+                title += " · 🚀 armed"
+              } else if (pkg.version !== base) {
+                gate = `⚠️ \`package.json\` is \`${pkg.version}\` (suggested: \`${next}\`)`
+                title += ` · ⚠️ pkg=${pkg.version}`
+              }
+
+              const backwardsStatus = oldTestsOnNewCode.pass === false
+                ? `❌ **This ${context} broke ${oldTestsOnNewCode.failed.length || "existing"} \`${tag}\` test(s)**`
+                : `✅ All \`${tag}\` tests still pass`
+
+              const forwardStatus = newTestsOnOldCode.pass === false
+                ? `✨ Previous release (\`${tag}\`) fails ${newTestsOnOldCode.failed.length || "new"} new test(s)`
+                : `➖ All current tests also pass on \`${tag}\` (no new behavior tested)`
+
+              const runtimeStatus = changed.length > 0
+                ? `Modified (${changed.map(f => `\`${f}\``).join(", ")})`
+                : "Unchanged (\`src/\`, \`index.d.ts\`)"
+
+              const suggestedBump = noRuntimeChanges
+                ? `None — stay at \`${base}\` (no runtime changes)`
+                : `**\`${base}\` → \`${next}\` (\`${bump}\`)**`
+
+              const lines = [
+                `### Version Impact (\`${context}\` vs \`${pkg.name}@${base}\`)`,
+                "",
+                "| Check | Result |",
+                "| :--- | :--- |",
+                `| **Backwards compatibility** | ${backwardsStatus} |`,
+                `| **New test coverage** | ${forwardStatus} |`,
+                `| **Runtime files** | ${runtimeStatus} |`,
+                `| **Suggested bump** | ${suggestedBump} |`,
+                `| **Release gate (\`cd.yml\`)** | ${gate} |`
+              ]
+
+              if (oldTestsOnNewCode.pass === false && oldTestsOnNewCode.failed.length > 0) {
+                lines.push("", `#### Broken \`${tag}\` tests (failing on this ${context})`, ...oldTestsOnNewCode.failed.map(t => `- \`${t}\``))
+              }
+              if (newTestsOnOldCode.pass === false && newTestsOnOldCode.failed.length > 0) {
+                lines.push("", `#### New tests failing on \`${tag}\` (proving \`minor\` addition)`, ...newTestsOnOldCode.failed.map(t => `- \`${t}\``))
+              }
+
+              summary = lines.join("\n")
+            }
+
+            const trace = cleanLog.slice(-50000)
+            const details = `<details>\n<summary>Verbose testbump log</summary>\n\n\`\`\`text\n${trace}\n\`\`\`\n\n</details>`
+
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n\n${details}\n`)
+            }
+
+            writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
+              label,
+              color,
+              checkRun: {
+                name: "testbump",
+                head_sha: process.env.SHA,
+                status: "completed",
+                conclusion,
+                output: { title, summary, text: details }
+              }
+            }))
+          '
+
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            LABEL=$(jq -r .label "$PAYLOAD_FILE")
+            COLOR=$(jq -r .color "$PAYLOAD_FILE")
+            for OLD in major minor patch; do
+              gh pr edit "$PR_NUMBER" --remove-label "$OLD" 2>/dev/null || true
+            done
+            if [ -n "$LABEL" ]; then
+              gh label create "$LABEL" --color "$COLOR" --force 2>/dev/null || true
+              gh pr edit "$PR_NUMBER" --add-label "$LABEL" 2>/dev/null || echo "Skipping PR label update (read-only token)."
+            fi
+          fi
+
+          jq .checkRun "$PAYLOAD_FILE" | gh api --method POST "/repos/$GITHUB_REPOSITORY/check-runs" --input - >/dev/null || echo "Skipping check-run post (read-only token)."

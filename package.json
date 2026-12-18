@@ -1,51 +1,54 @@
 {
   "name": "wss",
-  "version": "4.0.0-draft.0",
-  "description": "High-performance zero-dependency pure ES2026 RFC 6455 WebSocket server",
-  "keywords": [
-    "websocket",
-    "wss",
-    "ws",
-    "rfc6455",
-    "server",
-    "zero-dependency",
-    "es2026",
-    "nodejs"
-  ],
-  "homepage": "https://github.com/codin-gg/wss#readme",
-  "bugs": {
-    "url": "https://github.com/codin-gg/wss/issues"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/codin-gg/wss.git"
-  },
-  "license": "MIT",
+  "version": "4.0.0",
+  "description": "zero-dependency rfc 6455 websocket server for node.js.",
   "author": "Ivo von Putzer Reibegg <ivo.putzer@gmail.com> (https://github.com/ivoputzer)",
+  "homepage": "https://github.com/ivoputzer/wss#readme",
+  "keywords": [
+    "RFC-6455",
+    "WebSocket",
+    "WebSocketServer",
+    "real-time",
+    "zero-dependency"
+  ],
   "type": "module",
   "main": "./src/index.js",
+  "types": "./index.d.ts",
   "exports": {
-    ".": "./src/index.js"
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./src/index.js"
+    }
   },
   "files": [
     "src",
-    "LICENSE",
-    "README.md"
+    "index.d.ts"
   ],
-  "engines": {
-    "node": ">=24.0.0"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ivoputzer/wss.git"
   },
   "scripts": {
     "lint": "eslint",
-    "test": "node --test --experimental-test-coverage --test-coverage-include='src/**/*.js' --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=100 'test/*.test.js'",
+    "test": "[ -f node_modules/yieldx/package.json ] || rm -rf node_modules; sh -c 'exec node --test --import yieldx/compat/to-native \"$@\" \"test/**/*.test.js\"' --",
+    "test:fast": "yieldx",
+    "lcov": "npm test -- --experimental-test-coverage --test-coverage-include='src/**/*.js' --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info",
     "fuzz": "yieldx -p 2 test/*.fuzz.js",
     "test:dod": "node --test test/interop.dod.js",
     "bench": "node bench/throughput.js",
     "bench:compare": "node bench/throughput.js --compare-ws"
   },
+  "engines": {
+    "node": ">=22.16.0"
+  },
   "devDependencies": {
-    "eslint": "^9.39.0",
-    "neostandard": "^0.12.0",
-    "yieldx": "^0.0.0-draft.2"
+    "eslint": "^10.16.0",
+    "neostandard": "^0.14.2",
+    "testbump": "^2.0.7",
+    "yieldx": "0.0.0-draft.2"
+  },
+  "license": "WTFNMFPL",
+  "bugs": {
+    "url": "https://github.com/ivoputzer/wss/issues"
   }
 }

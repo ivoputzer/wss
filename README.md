@@ -3,15 +3,14 @@
 [![cd](https://img.shields.io/github/actions/workflow/status/ivoputzer/wss/cd.yml?style=flat-square&label=cd)](https://github.com/ivoputzer/wss/actions/workflows/cd.yml)
 [![dependencies](https://img.shields.io/badge/dependencies-0-blue.svg?style=flat-square&colorB=44CC11)](package.json)
 [![linter](https://img.shields.io/badge/coding%20style-neostandard-brightgreen.svg?style=flat-square)](https://github.com/neostandard/neostandard)
-[![semver](https://img.shields.io/badge/semver-testbump-brightgreen.svg?style=flat-square)](https://github.com/ivoputzer/testbump)
 [![coverage](https://img.shields.io/coveralls/ivoputzer/wss.svg?style=flat-square)](https://coveralls.io/github/ivoputzer/wss)
-[![node](https://img.shields.io/badge/node-22.16%2B-blue.svg?style=flat-square)](https://nodejs.org/docs/latest-v22.x/api)
+[![node](https://img.shields.io/badge/node-22%2B-blue.svg?style=flat-square)](https://nodejs.org/docs/latest-v22.x/api)
 [![version](https://img.shields.io/npm/v/wss.svg?style=flat-square&colorB=007EC6)](https://www.npmjs.com/package/wss)
-[![license](https://img.shields.io/badge/license-WTFNMFPL-blue.svg?style=flat-square&colorB=007EC6)](https://spdx.org/licenses/WTFNMFPL)
+[![license](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square&colorB=007EC6)](LICENSE)
 
 # wss
 
-Zero-dependency **RFC 6455** WebSocket server for Node.js (`>=22.16.0`).
+Zero-dependency **RFC 6455** WebSocket server for Node.js (`>=22.0.0`).
 
 - **Zero runtime dependencies & zero `node:buffer` in `src/`** — pure `Uint8Array`, `Uint32Array`, `DataView`, `TextEncoder`, and fatal streaming `TextDecoder`.
 - **$O(N)$ multi-chunk parser & endian-neutral 32-bit SWAR unmasking** — parses unstraddled frames in-place with zero allocations, queues straddled chunks in $O(N)$ without Slow-Loris reallocation bombs, and unmasks 4 bytes per iteration (`IS_LE` portable `Uint32Array` XOR).
@@ -126,7 +125,7 @@ extends `EventEmitter` and forwards `listening`, `close`, and `error` events fro
 pre-encodes an unmasked server frame once as a `Uint8Array` tagged for zero-copy reuse across `ws.send(framed)` or `wss.broadcast(framed)`.
 
 ### scope & non-goals
-- **server-only RFC 6455 engine**: `wss` implements the server side of RFC 6455 exclusively. pair it with Node.js's built-in global `WebSocket` client (`node >= 22.16`).
+- **server-only RFC 6455 engine**: `wss` implements the server side of RFC 6455 exclusively. pair it with Node.js's built-in global `WebSocket` client (`node >= 22.4`).
 - **no `permessage-deflate` (RFC 7692)**: compression extensions are intentionally omitted to eliminate per-connection `zlib` context memory overhead (~300 KiB per socket), CPU serialization bottlenecks, and decompression-bomb DoS attack surface.
 - **pure JS safety & auditability**: `wss` targets zero-dependency auditability, strict RFC 6455 security invariants, and zero native build toolchains.
 

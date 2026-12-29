@@ -351,7 +351,7 @@ const compareWs = process.argv.includes('--compare-ws')
 
 if (!compareWs) {
   console.log(
-    `\nwss v4.0.0 — RFC 6455 Throughput Benchmark (Node ${process.version}, ${process.platform}-${process.arch})\n`
+    `\nwss v5.0.0 — RFC 6455 Throughput Benchmark (Node ${process.version}, ${process.platform}-${process.arch})\n`
   )
   console.log(
     `${'Workload'.padEnd(27)} | ${pad('Frames', 8)} | ${pad('Payload', 8)} | ` +
@@ -374,7 +374,7 @@ if (!compareWs) {
     process.exitCode = 1
   } else {
     const rounds = Number(process.env.BENCH_ROUNDS || 3)
-    console.log(`\nHead-to-Head Benchmark: wss v4.0.0 vs npm ws v${wsInfo.version}`)
+    console.log(`\nHead-to-Head Benchmark: wss v5.0.0 vs npm ws v${wsInfo.version}`)
     console.log(
       `Runtime: Node ${process.version} (${process.platform}-${process.arch}), ` +
       `pure JS (0 C++ addons), median of ${rounds} interleaved round(s)\n`

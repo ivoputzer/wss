@@ -104,7 +104,7 @@ export class WebSocketConnection extends EventEmitter {
   once (event: string | symbol, listener: (...args: any[]) => void): this
 }
 
-export class WebSocketServer extends EventEmitter {
+export class Server extends EventEmitter {
   constructor (connectionListener?: ConnectionListener)
   constructor (options?: ServerOptions, connectionListener?: ConnectionListener)
 
@@ -146,22 +146,22 @@ export class WebSocketServer extends EventEmitter {
   once (event: string | symbol, listener: (...args: any[]) => void): this
 }
 
-export { WebSocketServer as Server }
+export { Server as WebSocketServer }
 
 export function preframeMessage (data: PayloadData, options?: PreframeOptions): Uint8Array
 
-export function createServer (connectionListener?: ConnectionListener): WebSocketServer
-export function createServer (options: ServerOptions, connectionListener?: ConnectionListener): WebSocketServer
+export function createServer (connectionListener?: ConnectionListener): Server
+export function createServer (options: ServerOptions, connectionListener?: ConnectionListener): Server
 
 export function createServerFrom (
   server: UnderlyingServer,
   connectionListener?: ConnectionListener,
   options?: WebSocketServerOptions
-): WebSocketServer
+): Server
 export function createServerFrom (
   server: UnderlyingServer,
   options: WebSocketServerOptions,
   connectionListener?: ConnectionListener
-): WebSocketServer
+): Server
 
-export default WebSocketServer
+export default Server
